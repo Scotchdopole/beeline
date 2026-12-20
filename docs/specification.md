@@ -1,0 +1,121 @@
+# Beeline — Specification (v1)
+
+Status: **draft for approval** (Phase 1 deliverable). Agreed with the project owner on 2026-12-20.
+
+Beeline is a minimalist, very fast Windows 11 launcher inspired by macOS Spotlight:
+press the Windows key, type, press Enter. It also calculates and converts currencies inline.
+
+Principles: minimalism, speed, simplicity, consistency, fluid motion, reliability.
+A small application that works exceptionally well beats a large unfinished one.
+
+## 1. Invocation
+
+| Requirement | Decision |
+|---|---|
+| Primary trigger | **Lone tap of the Windows key** via a documented low-level keyboard hook (`WH_KEYBOARD_LL`). No registry or policy changes. |
+| Win+combos | Always untouched (Win+E, Win+L, Win+Shift+S, …). |
+| Start menu | Still opens by clicking the Start button, with Ctrl+Esc, and whenever the hook can't act (see limits). |
+| Fallback shortcut | **Alt+Space**, configurable; Beeline warns if it is already registered by another app. |
+| Pause | Tray menu item to temporarily disable the Win-key takeover. |
+| Known limits | Elevated foreground windows (UIPI) bypass the hook → normal Start opens. Secure desktop (UAC, lock screen) unaffected. Some anti-cheat software dislikes hooks. |
+| Failure | If the hook can't be installed or is removed by Windows, Beeline keeps working via the fallback shortcut and reinstalls the hook (watchdog). |
+
+## 2. Search interface
+
+- Compact, centered panel on the **primary monitor**, appears instantly, focused, ready to type.
+- Keyboard: ↑/↓ select, Enter launch, Ctrl+Shift+Enter run as admin, Esc close.
+- Closes on Esc, on launch, and when it loses focus (click outside).
+- Results update on every keystroke with no debounce for local sources.
+- Visuals: see §7.
+
+## 3. Search sources (v1)
+
+1. **Installed applications** — the same set the Start menu shows (`shell:AppsFolder`: Win32 shortcuts + Store/MSIX apps), cached on disk and refreshed when Start Menu folders or packages change.
+2. **Windows Settings pages** — a curated built-in list of `ms-settings:` URIs with names and keywords (Windows has no supported API to enumerate them).
+
+Not in v1: files, folders, web search, system commands.
+
+**Ranking:** forgiving fuzzy matching (prefix, word-start, acronym, subsequence, small typos) blended with **local launch history** (frequency + recency, stored only on this PC, clearable).
+
+## 4. Launching
+
+- Normal launch: `ShellExecuteEx` / `IApplicationActivationManager` for packaged apps.
+- **Run as administrator:** Ctrl+Shift+Enter, or a shield action on the selected result. Uses `ShellExecuteEx` with the `runas` verb; Windows always shows its UAC prompt. Hidden for packaged (Store/MSIX) apps, which generally cannot be elevated.
+- Beeline itself never runs elevated and never bypasses UAC.
+- UAC cancellation is a silent no-op; launch failures show a short, human-readable message (no stack traces).
+
+## 5. Calculator
+
+Recognized when the input is a valid expression containing at least one operator or function (a lone number is not a calculation).
+
+| Item | Decision |
+|---|---|
+| Operators | `+ − * / ^ %`, parentheses, unary minus, implicit multiplication (`2(3+4)`, `2pi`) |
+| Functions | `sqrt abs round ln log sin cos tan` (more only if requested) |
+| Constants | `pi`, `e` |
+| Trig units | **Degrees** |
+| Percent | Calculator-style: `200 + 10%` = 220, `200 − 10%` = 180, `50% of 80` = 40, `10%` = 0.1 |
+| Decimal separator | Both `.` and `,` accepted as decimal point; no thousands separators in input |
+| Output format | Windows regional number format |
+| Precision | **Exact decimal** arithmetic (`0.1 + 0.2 = 0.3`); f64 only for transcendental functions, rounded for display |
+| Errors | Division by zero, overflow, invalid syntax → no result (or a quiet hint), never a crash |
+| Safety | Hand-written lexer/parser/evaluator; no code execution of any kind |
+
+UI: inline result + copy (Enter copies), and a **calculator button shown only when a valid expression is present**. The button expands the panel into the calculator view: expression editor with a clickable **history tape** and an optional compact keypad. One action returns to the compact search.
+
+## 6. Currency conversion
+
+| Item | Decision |
+|---|---|
+| Provider | **Frankfurter** (European Central Bank reference rates): free, no API key, ~30 major currencies, updated on ECB working days |
+| Fetching | At most once per day, on a background thread; cached on disk |
+| Staleness | Result shows the rate date; clearly labelled when outdated or offline |
+| Home currency | **EUR** (configurable) |
+| Query forms | `10 CZK to USD`, `10 czk in usd`, `10czk usd`, `10 € to $`, `£5 in Kč`, `10 USD` (→ home currency). `$` = USD. |
+| Swap | A button reverses the direction and recalculates instantly |
+| Errors | Unsupported code → no currency result; no network and no cache → clear "rates unavailable" state |
+
+## 7. Visual design (direction; details approved in Phase 2 via HTML mockups)
+
+- Dark only. Native **acrylic** backdrop (verified working, see `docs/decisions.md`), solid fallback when transparency is off or unsupported.
+- **No color accent**: selection, focus and highlights use white/neutral tones only.
+- Font: macOS SF Pro Rounded is licensed for Apple platforms only and cannot ship on Windows → a **bundled open-licence rounded font** (candidates: Nunito, Quicksand, M PLUS Rounded 1c; chosen in mockups), fallback Segoe UI Variable.
+- Corner radius follows the native Windows 11 window radius (8 px, drawn by DWM) so the backdrop, shadow and border stay native.
+- Motion: short, deliberate transitions; respects the Windows "Animation effects" (reduced motion) setting.
+- English UI only; strings kept in one place.
+- Design work uses the `/frontend-design` skill throughout.
+
+## 8. Settings, startup, tray
+
+- Tray icon: open Beeline, settings, pause Win-key takeover, quit.
+- Small built-in settings view, backed by a human-readable `config.toml` in `%APPDATA%\Beeline\`.
+- **Start with Windows** (optional, off until enabled): per-user `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` entry, removed when disabled.
+- Single instance: launching Beeline again just shows the panel.
+- Caches (index, icons, rates, launch history, logs) in `%LOCALAPPDATA%\Beeline\`.
+
+## 9. Distribution
+
+- Open source on GitHub; per-user installer published on GitHub Releases.
+- **Update notice only** (no self-update): at most one check per day against GitHub Releases; can be turned off.
+- Unsigned for now (SmartScreen warning documented); signing revisited before a wider release.
+- Minimum OS: Windows 11 22H2 (build 22621) for the acrylic backdrop API; Windows 11 in general for everything else.
+
+## 10. Performance targets
+
+Measured, not assumed. Baselines from Phase 1 prototypes in `docs/decisions.md`.
+
+| Metric | Target |
+|---|---|
+| Hotkey → first visible frame | ≤ 50 ms |
+| Keystroke → updated results | < 2 ms search time for ~2,000 entries; next frame |
+| Cold start → ready | < 300 ms (index loaded from cache) |
+| Idle CPU while hidden | ~0 % (no polling timers) |
+| Idle memory | < 50 MB working set (prototype: 32 MB) |
+| Win-key hook callback | < 1 ms worst case (prototype: 0.5 ms max) |
+| Release binary | < 15 MB (prototype: 10 MB) |
+
+## 11. Open decisions
+
+1. **Project licence** — MIT/Apache-2.0 (recommended; Slint used under its royalty-free licence, requires a visible "Made with Slint" attribution, e.g. in About) or GPL-3.0.
+2. **Font** — picked from rounded candidates during Phase 2 mockups.
+3. **App icons in results** — proposed (extracted via the Shell, cached); to be confirmed with the mockups.
