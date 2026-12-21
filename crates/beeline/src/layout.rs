@@ -14,6 +14,25 @@ const NOTICE: f32 = 72.0;
 pub const MIN_PANEL_HEIGHT: f32 = FIELD;
 pub const MAX_PANEL_HEIGHT: f32 = FIELD + DIVIDER + 2.0 * INSET + 6.0 * ROW + 5.0 * GAP;
 
+// Calculator view.
+const CALC_HEADER: f32 = 56.0;
+const CALC_PADDING: f32 = 20.0;
+const CALC_GAP: f32 = 14.0;
+const EXPRESSION: f32 = 32.0;
+const RESULT: f32 = 64.0;
+const KEY: f32 = 46.0;
+const KEY_GAP: f32 = 6.0;
+
+/// Height of the calculator view, with or without the keypad.
+pub const fn calculator_height(keypad: bool) -> f32 {
+    let body = 2.0 * CALC_PADDING + EXPRESSION + CALC_GAP + RESULT;
+    let keys = if keypad { CALC_GAP + 4.0 * KEY + 3.0 * KEY_GAP } else { 0.0 };
+    CALC_HEADER + DIVIDER + body + keys
+}
+
+/// The windows are sized for the tallest panel: the calculator with its keypad.
+pub const WINDOW_MAX_HEIGHT: f32 = calculator_height(true);
+
 /// Height for `rows` results, plus the one-line no-match `message` (only when
 /// there are no rows) or the two-line launch-failure `notice` under the rows.
 pub fn panel_height(rows: usize, message: bool, notice: bool) -> f32 {
@@ -43,5 +62,8 @@ mod tests {
         assert_eq!(panel_height(6, false, false), MAX_PANEL_HEIGHT);
         assert_eq!(panel_height(9, false, false), MAX_PANEL_HEIGHT);
         assert_eq!(MAX_PANEL_HEIGHT, 379.0);
+        assert_eq!(calculator_height(false), 207.0);
+        assert_eq!(calculator_height(true), 423.0);
+        assert_eq!(WINDOW_MAX_HEIGHT, 423.0);
     }
 }

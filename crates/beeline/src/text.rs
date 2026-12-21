@@ -27,3 +27,17 @@ pub const LAUNCH_FAILED_DETAIL: &str =
 
 /// Shown (stderr / debug builds only) when Beeline can't start at all.
 pub const CANT_START: &str = "Beeline couldn't start";
+
+/// Quiet hint for a complete calculation without a result; `None` shows nothing (e.g. `tan(90)`).
+pub fn calc_error(error: beeline_calc::CalcError) -> Option<&'static str> {
+    use beeline_calc::CalcError;
+    match error {
+        CalcError::DivideByZero => Some("Can\u{2019}t divide by zero"),
+        CalcError::TooLarge => Some("Result is too large"),
+        CalcError::NoRealResult => Some("No real result"),
+        CalcError::Undefined => None,
+    }
+}
+
+/// Replaces the inline answer after Enter copied it.
+pub const COPIED: &str = "Copied";

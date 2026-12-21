@@ -33,6 +33,8 @@ Segoe UI Variable (Windows 11 system font, nothing bundled), using its optical s
 | `fill.selected` | white 11 % | selected row |
 | `fill.hover` | white 5 % | hovered row |
 | `fill.control` | white 8 % (hover 12 %, pressed 18 %) | buttons |
+| `fill.key` | white 6 % (hover 12 %, pressed 18 %) | keypad keys, calculator view buttons (from the approved mockup) |
+| `fill.key-strong` | white 20 % | the `=` key |
 | `stroke.hairline` | white 8 % | dividers |
 | `stroke.edge` | white 10 % | panel border |
 | `focus.ring` | white 75 %, 2 px, 1 px offset | keyboard focus |
@@ -78,6 +80,7 @@ Responsiveness rule: anything that answers typing or keyboard navigation is inst
 - **Conversion row:** rate line ("1 CZK = 0.0416 USD"), source and date line, Swap button.
 - **Message row:** outline icon + one-line title + 12 px explanation. Used for launch failure and missing rates.
 - **Calculator view:** back button with Esc hint, keypad toggle, expression field, Copy result, 48 px result, 5 × 4 keypad, History column (220 px) whose items insert their result.
+  A long result shrinks (down to 20 px) to fit beside Copy result. Hints ("Can’t divide by zero") use Display 24 / 400 in `text.muted`; 48 px would not fit them. Empty History reads "Press Enter to save a result here."
 
 ## Copy rules
 

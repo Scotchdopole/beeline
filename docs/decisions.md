@@ -87,6 +87,21 @@ A small lexer + recursive-descent (precedence-climbing) parser producing an AST,
 for exact `+ − * / % ^` (integer powers), falling back to `f64` only for `sqrt`, `ln`, `log`, trig and fractional
 powers. No expression-evaluation crates that execute code; no dynamic evaluation. Both `.` and `,` are decimal points.
 
+**Implemented in Phase 4** (`crates/beeline-calc`, 2026-12-21):
+- Text is lexed and parsed into an AST first; only a complete AST is evaluated. Input over 256 characters or
+  64 levels of nesting is not a calculation, so odd input cannot exhaust the stack.
+- Exact decimal results move to `f64` only when they leave the decimal range (about 7.9 × 10²⁸) or become too
+  small for it. `f64` results of functions are rounded to 15 significant digits and turned back into exact
+  decimals when that leaves 12 digits or fewer, so `sin(30)` is exactly 0.5 and `sin(30) − 0.5` is 0.
+  Whole multiples of 90° are exact (`cos(90)` = 0, `tan(90)` has no result).
+- Display: 15 significant digits; from 10¹⁵ or below 10⁻⁹ scientific notation with 10 digits
+  (`1,2676506 × 10³⁰`). Copy: no grouping, regional decimal point, `1,2676506E+30`. Text inserted back into an
+  expression is always readable by the parser (`1,2676506×10^30`).
+- Regional format comes from `GetLocaleInfoEx` (decimal, thousands, grouping) once at start.
+- Measured (release, `examples/bench.rs`, 449 typed prefixes × 200): **9.5 µs average, 91 µs worst** per
+  keystroke. A randomised test feeds 50,000 garbage strings and 5,000-deep nesting without a panic.
+- `rust_decimal` with default features off adds `arrayvec` and `num-traits` only.
+
 ---
 
 ## ADR-005 — No async runtime

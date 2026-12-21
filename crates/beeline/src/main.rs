@@ -1,9 +1,10 @@
 //! Beeline, a minimalist Windows 11 launcher.
 //!
-//! Phase 3 state: Beeline stays running in the background (tray icon, one copy
+//! Phase 4 state: Beeline stays running in the background (tray icon, one copy
 //! per user). A lone tap of the Windows key or Alt+Space opens the search panel,
 //! which finds installed apps and Settings pages and opens them, normally or as
-//! administrator. Calculator and currency conversion arrive in Phases 4 and 5.
+//! administrator, and answers calculations (with a calculator view). Currency
+//! conversion arrives in Phase 5.
 //!
 //! `--background` starts without opening the panel. Set `BEELINE_DEBUG_TIMING=1`
 //! to print timings to stdout.
@@ -13,6 +14,7 @@
 // `deny` rather than `forbid` only because Slint's generated UI code allows `unsafe` locally.
 #![deny(unsafe_code)]
 
+mod calculator;
 mod catalog;
 mod data;
 mod indexer;
@@ -25,13 +27,16 @@ use std::process::ExitCode;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use beeline_calc::NumberFormat;
 use beeline_platform::{
     ComApartment, LaunchError, Listener, Motion, PanelGeometry, PanelHost, SingleInstance, SystemPreferences,
-    Trigger, ms_since_trigger, open_app, open_settings, show_running_instance, system_preferences,
+    Trigger, ms_since_trigger, number_separators, open_app, open_settings, show_running_instance,
+    system_preferences,
 };
 use beeline_search::History;
 use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
 
+use calculator::Calculator;
 use catalog::{Catalog, Target};
 use indexer::{Indexer, Update};
 
@@ -45,7 +50,7 @@ use ui::{ResultRow, SearchPanel};
 const GEOMETRY: PanelGeometry = PanelGeometry {
     width: 680.0,
     min_height: layout::MIN_PANEL_HEIGHT,
-    max_height: layout::MAX_PANEL_HEIGHT,
+    max_height: layout::WINDOW_MAX_HEIGHT,
     margin: 56.0,
     radius: 24.0,
     top_fraction: 0.22,
@@ -57,9 +62,13 @@ const ICON_SIZE: f32 = 28.0;
 // Motion tokens (docs/design-system.md). Slint uses the same values in app.slint.
 const EASE_STANDARD: [f32; 4] = [0.2, 0.8, 0.2, 1.0];
 const EASE_EXIT: [f32; 4] = [0.4, 0.0, 1.0, 1.0];
+const EASE_BACK: [f32; 4] = [0.4, 0.0, 0.2, 1.0];
 const OPEN_MS: u32 = 300;
 const CLOSE_MS: u32 = 180;
 const HEIGHT_MS: u32 = 200;
+/// Into the calculator view, and back.
+const EXPAND_MS: u32 = 400;
+const BACK_MS: u32 = 320;
 
 fn main() -> ExitCode {
     let Some(_instance) = SingleInstance::acquire() else {
@@ -88,6 +97,12 @@ fn with_app(f: impl FnOnce(&Rc<App>)) {
     }
 }
 
+/// Like [`with_app`], for callbacks that return a value to Slint.
+fn with_app_or<T>(default: T, f: impl FnOnce(&Rc<App>) -> T) -> T {
+    let app = APP.with(|slot| slot.borrow().upgrade());
+    app.map_or(default, |app| f(&app))
+}
+
 /// Runs `f` with the app on the UI thread; callable from any thread.
 fn on_ui(f: impl FnOnce(&Rc<App>) + Send + 'static) {
     let _ = slint::invoke_from_event_loop(move || with_app(f));
@@ -101,10 +116,14 @@ fn run() -> Result<(), slint::PlatformError> {
     ui.set_max_panel_height(GEOMETRY.max_height);
     ui.set_motion(prefs.animations);
     ui.set_solid(!prefs.transparency);
+    let separators = number_separators();
+    let number_format = NumberFormat::from_windows(&separators.decimal, &separators.group, &separators.grouping);
+    ui.set_decimal_key(number_format.input_decimal().into());
 
     let app = Rc::new(App {
         ui: ui.as_weak(),
         prefs,
+        number_format,
         debug: std::env::var_os("BEELINE_DEBUG_TIMING").is_some(),
         started: Instant::now(),
         host: RefCell::new(None),
@@ -115,6 +134,7 @@ fn run() -> Result<(), slint::PlatformError> {
         icons: RefCell::new(HashMap::new()),
         history: RefCell::new(History::default()),
         results: RefCell::new(Vec::new()),
+        calc: RefCell::new(Calculator::default()),
         state: Cell::new(State::Hidden),
         generation: Cell::new(0),
     });
@@ -124,6 +144,14 @@ fn run() -> Result<(), slint::PlatformError> {
     ui.on_move_selection(|delta| with_app(|app| app.move_selection(delta)));
     ui.on_activate(|index, elevated| with_app(|app| app.activate(index, elevated)));
     ui.on_dismiss(|| with_app(|app| app.close()));
+    ui.on_open_calculator(|| with_app(|app| app.open_calculator()));
+    ui.on_calc_edited(|text: SharedString| with_app(|app| app.calc_evaluate(&text)));
+    ui.on_calc_insert(|piece, anchor, cursor| with_app_or(cursor, |app| app.calc_insert(&piece, anchor, cursor)));
+    ui.on_calc_commit(|| with_app_or(0, |app| app.calc_commit()));
+    ui.on_calc_clear(|| with_app(|app| app.calc_clear()));
+    ui.on_calc_copy(|| with_app(|app| app.calc_copy()));
+    ui.on_calc_back(|| with_app(|app| app.calc_back()));
+    ui.on_toggle_keypad(|| with_app(|app| app.toggle_keypad()));
 
     // Slint creates the native window on `show()`. It is created off-screen and
     // fully transparent; the platform layer then styles it, hides it and from
@@ -144,6 +172,8 @@ enum State {
 struct App {
     ui: slint::Weak<SearchPanel>,
     prefs: SystemPreferences,
+    /// Windows regional number format, read at start.
+    number_format: NumberFormat,
     debug: bool,
     started: Instant,
     host: RefCell<Option<PanelHost>>,
@@ -156,6 +186,7 @@ struct App {
     history: RefCell<History>,
     /// Catalog positions of the rows shown.
     results: RefCell<Vec<usize>>,
+    calc: RefCell<Calculator>,
     state: Cell<State>,
     /// Bumped whenever a pending close must not finish (the panel reopened).
     generation: Cell<u64>,
@@ -259,6 +290,8 @@ impl App {
         ui.set_message(SharedString::new());
         ui.set_notice_title(SharedString::new());
         ui.set_notice_detail(SharedString::new());
+        self.reset_calculator(&ui);
+        ui.set_height_duration(0);
         ui.set_panel_height(GEOMETRY.min_height);
         self.results.borrow_mut().clear();
 
@@ -304,6 +337,8 @@ impl App {
         if let Some(ui) = self.ui.upgrade() {
             // Settle while hidden: the next open starts 4 px lower and 64 px tall.
             ui.set_lifted(true);
+            self.reset_calculator(&ui);
+            ui.set_height_duration(0);
             ui.set_panel_height(GEOMETRY.min_height);
             ui.set_results(ModelRc::default());
         }
@@ -334,6 +369,7 @@ impl App {
                 *self.catalog.borrow_mut() = Catalog::new(&apps);
                 self.log(&format!("{} apps", apps.len()));
                 if self.state.get() == State::Open
+                    && !self.calc.borrow().open
                     && let Some(ui) = self.ui.upgrade()
                     && ui.get_notice_title().is_empty()
                 {
@@ -383,8 +419,35 @@ impl App {
         ui.set_results(ModelRc::new(VecModel::from(self.rows())));
     }
 
-    fn update(&self, query: &str) {
+    /// Sets the panel height, animating both windows with the same timing.
+    /// `exit`: the back-to-search easing.
+    fn set_height(&self, height: f32, duration_ms: u32, exit: bool) {
         let Some(ui) = self.ui.upgrade() else { return };
+        ui.set_height_duration(i64::from(duration_ms));
+        ui.set_height_exit(exit);
+        ui.set_panel_height(height);
+        if let Some(host) = self.host.borrow().as_ref() {
+            host.animate_height(height, self.motion(duration_ms, if exit { EASE_BACK } else { EASE_STANDARD }));
+        }
+    }
+
+    fn update(&self, query: &str) {
+        self.update_with(query, HEIGHT_MS, false);
+    }
+
+    /// Shows what `query` finds: a calculation's answer, or apps and Settings pages.
+    fn update_with(&self, query: &str, duration_ms: u32, exit: bool) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        if self.answer_query(&ui, query) {
+            self.results.borrow_mut().clear();
+            ui.set_results(ModelRc::default());
+            ui.set_selected(0);
+            ui.set_message(SharedString::new());
+            ui.set_notice_title(SharedString::new());
+            ui.set_notice_detail(SharedString::new());
+            self.set_height(GEOMETRY.min_height, duration_ms, exit);
+            return;
+        }
         let found = {
             let catalog = self.catalog.borrow();
             catalog.index.search(query, &self.history.borrow(), now(), layout::MAX_RESULTS)
@@ -398,10 +461,7 @@ impl App {
         ui.set_message(message.into());
         ui.set_notice_title(SharedString::new());
         ui.set_notice_detail(SharedString::new());
-        ui.set_panel_height(height);
-        if let Some(host) = self.host.borrow().as_ref() {
-            host.animate_height(height, self.motion(HEIGHT_MS, EASE_STANDARD));
-        }
+        self.set_height(height, duration_ms, exit);
     }
 
     fn move_selection(&self, delta: i32) {
@@ -413,6 +473,10 @@ impl App {
     }
 
     fn activate(self: &Rc<Self>, index: i32, elevated: bool) {
+        // Enter on a calculation copies the result.
+        if self.copy_answer() {
+            return;
+        }
         let Some(ui) = self.ui.upgrade() else { return };
         let position = usize::try_from(index).ok().and_then(|i| self.results.borrow().get(i).copied());
         let Some(position) = position else { return };
@@ -478,9 +542,6 @@ impl App {
         ui.set_selected(0);
         ui.set_notice_title(text::launch_failed(&name).into());
         ui.set_notice_detail(text::LAUNCH_FAILED_DETAIL.into());
-        ui.set_panel_height(height);
-        if let Some(host) = self.host.borrow().as_ref() {
-            host.animate_height(height, self.motion(HEIGHT_MS, EASE_STANDARD));
-        }
+        self.set_height(height, HEIGHT_MS, false);
     }
 }

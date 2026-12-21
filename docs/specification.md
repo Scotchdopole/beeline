@@ -58,10 +58,16 @@ Recognized when the input is a valid expression containing at least one operator
 | Decimal separator | Both `.` and `,` accepted as decimal point; no thousands separators in input |
 | Output format | Windows regional number format |
 | Precision | **Exact decimal** arithmetic (`0.1 + 0.2 = 0.3`); f64 only for transcendental functions, rounded for display |
-| Errors | Division by zero, overflow, invalid syntax → no result (or a quiet hint), never a crash |
+| Errors | Invalid or unfinished syntax → no answer (apps are searched instead). Quiet hints: "Can’t divide by zero", "Result is too large", "No real result" (`sqrt(-1)`, `ln(0)`). `tan(90)` → no answer. Never a crash |
+| Large and small numbers | 15 significant digits; from 10¹⁵ or below 10⁻⁹ scientific notation, e.g. `1,2676506 × 10³⁰` |
+| Limits | 256 characters, 64 levels of nesting |
 | Safety | Hand-written lexer/parser/evaluator; no code execution of any kind |
 
-UI: inline result + copy (Enter copies), and a **calculator button shown only when a valid expression is present**. The button expands the panel into the calculator view: expression editor with a clickable **history tape** and an optional compact keypad. One action returns to the compact search.
+UI: inline result + copy (Enter copies; the answer reads "Copied"), and a **calculator button shown only when a valid expression is present** (Tab does the same). The button expands the panel into the calculator view: expression editor with a clickable **history tape** and an optional compact keypad. Esc (or "Back to search") returns to the compact search, keeping the expression.
+
+- Copied text uses the regional decimal point without thousands separators (`1234567,5`), so it pastes into spreadsheets and forms.
+- In the calculator view a lone number counts as a result (it is often the previous result). Enter or `=` saves `expression = result` to History and continues from the result; a lone number is not saved again. Keypad keys and History items insert at the cursor (replacing a selection).
+- History keeps the last 50 calculations while Beeline runs; it is not written to disk. The keypad's shown/hidden state is remembered the same way.
 
 ## 6. Currency conversion
 

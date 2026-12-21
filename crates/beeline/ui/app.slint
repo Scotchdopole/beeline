@@ -17,6 +17,15 @@ export struct ResultRow {
     can-elevate: bool,
 }
 
+// One saved calculation in the calculator's History column.
+export struct CalcEntry {
+    expression: string,
+    // As shown, e.g. "1 234,5".
+    result: string,
+    // As inserted into the expression, e.g. "1234,5".
+    insert: string,
+}
+
 component KeyHint inherits Rectangle {
     in property <string> text;
     border-radius: Theme.radius-hint;
@@ -55,6 +64,114 @@ component ShieldButton inherits Rectangle {
         stroke-width: 1.8px;
         stroke-line-join: round;
         fill: transparent;
+    }
+}
+
+// Text button of the calculator view ("Show keypad", "Copy result").
+component PillButton inherits Rectangle {
+    callback clicked;
+    in property <string> text;
+    height: 36px;
+    width: label.preferred-width + 28px;
+    border-radius: Theme.radius-button;
+    background: touch.pressed ? Theme.fill-control-pressed : touch.has-hover ? Theme.fill-control-hover : Theme.fill-key;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    label := Text {
+        text: root.text;
+        font-family: Theme.font-text;
+        font-size: 13px;
+        color: Theme.text-secondary;
+        vertical-alignment: center;
+    }
+}
+
+// Opens the calculator view from the search field.
+component CalculatorButton inherits Rectangle {
+    callback clicked;
+    width: 36px;
+    height: 36px;
+    border-radius: Theme.radius-button;
+    background: touch.pressed ? Theme.fill-control-pressed : touch.has-hover ? Theme.fill-control-hover : Theme.fill-control;
+    accessible-role: button;
+    accessible-label: "Open calculator (Tab)";
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    Path {
+        width: 18px;
+        height: 18px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M8 3 L16 3 A3 3 0 0 1 19 6 L19 18 A3 3 0 0 1 16 21 L8 21 A3 3 0 0 1 5 18 L5 6 A3 3 0 0 1 8 3 Z M8.5 7.5 L15.5 7.5 M8.5 12 L8.51 12 M12 12 L12.01 12 M15.5 12 L15.51 12 M8.5 16 L8.51 16 M12 16 L12.01 16 M15.5 16 L15.51 16";
+        stroke: Theme.text-secondary;
+        stroke-width: 1.8px;
+        stroke-line-cap: round;
+        fill: transparent;
+    }
+}
+
+component KeypadKey inherits Rectangle {
+    callback clicked;
+    in property <string> text;
+    in property <string> name;
+    in property <bool> strong;
+    height: Theme.key-height;
+    horizontal-stretch: 1;
+    border-radius: Theme.radius-key;
+    background: touch.pressed ? Theme.fill-control-pressed : touch.has-hover ? Theme.fill-control-hover : strong ? Theme.fill-key-strong : Theme.fill-key;
+    accessible-role: button;
+    accessible-label: name;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    Text {
+        text: root.text;
+        font-family: Theme.font-display;
+        font-size: 18px;
+        font-weight: 600;
+        color: Theme.text-primary;
+    }
+}
+
+component HistoryItem inherits Rectangle {
+    callback clicked;
+    in property <CalcEntry> entry;
+    in property <bool> motion;
+    border-radius: Theme.radius-key;
+    background: touch.pressed ? Theme.fill-control-pressed : transparent;
+    accessible-role: button;
+    accessible-label: "Insert " + entry.result + " (" + entry.expression + ")";
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        border-radius: Theme.radius-key;
+        background: Theme.fill-control-hover;
+        opacity: touch.has-hover && !touch.pressed ? 1 : 0;
+        animate opacity { duration: root.motion ? 160ms : 0ms; easing: ease-out; }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 7px;
+        padding-bottom: 7px;
+        Text {
+            text: root.entry.expression;
+            font-family: Theme.font-text;
+            font-size: 12px;
+            color: Theme.text-muted;
+            horizontal-alignment: right;
+            overflow: elide;
+        }
+        Text {
+            text: root.entry.result;
+            font-family: Theme.font-text;
+            font-size: 16px;
+            font-weight: 600;
+            color: Theme.text-primary;
+            horizontal-alignment: right;
+            overflow: elide;
+        }
     }
 }
 
@@ -179,15 +296,89 @@ export component SearchPanel inherits Window {
     in property <string> notice-title;
     in property <string> notice-detail;
     in-out property <string> query <=> input.text;
+    // Height transition of the panel: 200 ms normally, 400 ms into the calculator,
+    // 320 ms back (exit easing).
+    in property <duration> height-duration: 200ms;
+    in property <bool> height-exit;
+
+    // Calculation typed in the search field: `answer` ("= 250", "Copied") with the
+    // calculator button, or a quiet `hint` ("Can't divide by zero").
+    in property <string> answer;
+    in property <string> hint;
+
+    // Calculator view.
+    in property <bool> calc-open;
+    in property <bool> keypad: true;
+    in-out property <string> calc-expression <=> calc-input.text;
+    // "= 250", an error, or "=" while the expression is incomplete.
+    in property <string> calc-result: "=";
+    in property <bool> calc-valid;
+    in property <bool> calc-copied;
+    in property <[CalcEntry]> calc-history;
+    // The keypad's decimal key: the regional decimal point.
+    in property <string> decimal-key: ".";
 
     callback edited(string);
     callback move-selection(int);
     callback activate(int, bool);
     callback dismiss();
+    callback open-calculator();
+    callback calc-edited(string);
+    // Replaces the selection (anchor..cursor, byte offsets) with the text; returns the new cursor.
+    callback calc-insert(string, int, int) -> int;
+    // Saves the result to History; returns the new cursor (end of the expression).
+    callback calc-commit() -> int;
+    callback calc-clear();
+    callback calc-copy();
+    callback calc-back();
+    callback toggle-keypad();
+
+    public function focus-search(cursor: int) {
+        input.focus();
+        input.set-selection-offsets(cursor, cursor);
+    }
+
+    public function focus-calc(cursor: int) {
+        calc-input.focus();
+        calc-input.set-selection-offsets(cursor, cursor);
+    }
+
+    function insert(text: string) {
+        let cursor = root.calc-insert(text, calc-input.anchor-position-byte-offset, calc-input.cursor-position-byte-offset);
+        root.focus-calc(cursor);
+    }
+
+    function press(key: string) {
+        if (key == "C") {
+            root.calc-clear();
+            root.focus-calc(0);
+        } else if (key == "=") {
+            root.focus-calc(root.calc-commit());
+        } else {
+            root.insert(key);
+        }
+    }
+
+    // Width left for the calculator result: the left column minus its insets,
+    // the Copy button and the gap (not read from the layout, which would loop).
+    property <length> result-room: Theme.panel-width - Theme.calc-history-width - Theme.text-inset - 20px - 12px - copy-button.width;
+
+    property <[string]> keys: ["7", "8", "9", "÷", "C", "4", "5", "6", "×", "(", "1", "2", "3", "−", ")", "0", root.decimal-key, "%", "+", "="];
+    property <[string]> key-names: ["7", "8", "9", "Divide", "Clear", "4", "5", "6", "Multiply", "Open parenthesis", "1", "2", "3", "Minus", "Close parenthesis", "0", "Decimal point", "Percent", "Plus", "Equals"];
 
     width: Theme.panel-width + 2 * margin;
     height: max-panel-height + 2 * margin;
     forward-focus: input;
+
+    // Width of the calculator result at full size, so a long result can shrink to fit
+    // instead of being cut. Outside every layout, so it never takes up space.
+    measure := Text {
+        visible: false;
+        text: root.calc-result;
+        font-family: Theme.font-display;
+        font-size: 48px;
+        font-weight: 600;
+    }
 
     panel := Rectangle {
         x: root.margin;
@@ -200,8 +391,8 @@ export component SearchPanel inherits Window {
             easing: root.open ? cubic-bezier(0.2, 0.8, 0.2, 1) : cubic-bezier(0.4, 0, 1, 1);
         }
         animate height {
-            duration: root.motion ? 200ms : 0ms;
-            easing: cubic-bezier(0.2, 0.8, 0.2, 1);
+            duration: root.motion ? root.height-duration : 0ms;
+            easing: root.height-exit ? cubic-bezier(0.4, 0, 0.2, 1) : cubic-bezier(0.2, 0.8, 0.2, 1);
         }
         border-radius: Theme.radius-window;
         border-width: 1px;
@@ -214,6 +405,7 @@ export component SearchPanel inherits Window {
 
         VerticalLayout {
             alignment: start;
+            visible: !root.calc-open;
 
             HorizontalLayout {
                 height: Theme.field-height;
@@ -277,9 +469,45 @@ export component SearchPanel inherits Window {
                                 root.activate(root.selected, event.modifiers.control && event.modifiers.shift);
                                 return accept;
                             }
+                            if (event.text == Key.Tab && root.answer != "") {
+                                root.open-calculator();
+                                return accept;
+                            }
                             reject
                         }
                     }
+                }
+
+                if root.answer != "": Text {
+                    text: root.answer;
+                    font-family: Theme.font-display;
+                    font-size: 24px;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                    // Fades in when it appears; later changes are instant.
+                    opacity: 0;
+                    animate opacity { duration: root.motion ? 160ms : 0ms; easing: ease-out; }
+                    init => { self.opacity = 1; }
+                }
+
+                // 10 px more inset, so the hint ends 24 px from the edge like the text starts.
+                if root.hint != "": HorizontalLayout {
+                    padding-right: 10px;
+                    Text {
+                        text: root.hint;
+                        font-family: Theme.font-text;
+                        font-size: 14px;
+                        color: Theme.text-muted;
+                        vertical-alignment: center;
+                        opacity: 0;
+                        animate opacity { duration: root.motion ? 160ms : 0ms; easing: ease-out; }
+                        init => { self.opacity = 1; }
+                    }
+                }
+
+                if root.answer != "": VerticalLayout {
+                    alignment: center;
+                    CalculatorButton { clicked => { root.open-calculator(); } }
                 }
             }
 
@@ -361,6 +589,219 @@ export component SearchPanel inherits Window {
                     color: Theme.text-muted;
                     vertical-alignment: center;
                     overflow: elide;
+                }
+            }
+        }
+
+        // Calculator view: replaces the search field; the panel grows to fit it.
+        VerticalLayout {
+            alignment: start;
+            visible: root.calc-open;
+            opacity: root.calc-open ? 1 : 0;
+            animate opacity {
+                delay: root.calc-open && root.motion ? 120ms : 0ms;
+                duration: root.calc-open && root.motion ? 280ms : 0ms;
+                easing: ease-out;
+            }
+
+            HorizontalLayout {
+                height: Theme.calc-header-height;
+                padding-left: 12px;
+                padding-right: 12px;
+
+                VerticalLayout {
+                    alignment: center;
+                    back := Rectangle {
+                        height: 36px;
+                        width: back-row.preferred-width;
+                        border-radius: Theme.radius-button;
+                        background: back-touch.pressed ? Theme.fill-control-pressed : back-touch.has-hover ? Theme.fill-control-hover : transparent;
+                        accessible-role: button;
+                        accessible-label: "Back to search (Esc)";
+                        accessible-action-default => { root.calc-back(); }
+                        back-touch := TouchArea { clicked => { root.calc-back(); } }
+                        back-row := HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 12px;
+                            spacing: 6px;
+                            VerticalLayout {
+                                alignment: center;
+                                Path {
+                                    width: 16px;
+                                    height: 16px;
+                                    viewbox-width: 24;
+                                    viewbox-height: 24;
+                                    commands: "M15 6 L9 12 L15 18";
+                                    stroke: Theme.text-secondary;
+                                    stroke-width: 2px;
+                                    stroke-line-cap: round;
+                                    stroke-line-join: round;
+                                    fill: transparent;
+                                }
+                            }
+                            Text {
+                                text: "Back to search";
+                                font-family: Theme.font-text;
+                                font-size: 13px;
+                                color: Theme.text-secondary;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                KeyHint { text: "Esc"; }
+                            }
+                        }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout {
+                    alignment: center;
+                    PillButton {
+                        text: root.keypad ? "Hide keypad" : "Show keypad";
+                        clicked => {
+                            root.toggle-keypad();
+                            calc-input.focus();
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.stroke-hairline;
+            }
+
+            HorizontalLayout {
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: start;
+                    padding-top: 20px;
+                    padding-bottom: 20px;
+                    padding-left: Theme.text-inset;
+                    padding-right: 20px;
+                    spacing: 14px;
+
+                    calc-input := TextInput {
+                        height: 32px;
+                        font-family: Theme.font-display;
+                        font-size: 24px;
+                        color: Theme.text-primary;
+                        selection-background-color: #ffffff40;
+                        selection-foreground-color: #ffffff;
+                        vertical-alignment: center;
+                        single-line: true;
+                        accessible-label: "Expression";
+                        edited => { root.calc-edited(self.text); }
+                        key-pressed(event) => {
+                            if (event.text == Key.Escape) {
+                                root.calc-back();
+                                return accept;
+                            }
+                            if (event.text == Key.Return) {
+                                root.focus-calc(root.calc-commit());
+                                return accept;
+                            }
+                            // The view has one field: Tab must not move focus to the hidden search field.
+                            if (event.text == Key.Tab || event.text == Key.Backtab) {
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
+
+                    HorizontalLayout {
+                        height: 64px;
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: center;
+                            copy-button := PillButton {
+                                height: 34px;
+                                text: root.calc-copied ? "Copied" : "Copy result";
+                                clicked => {
+                                    root.calc-copy();
+                                    calc-input.focus();
+                                }
+                            }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: root.calc-result;
+                                font-family: Theme.font-display;
+                                font-size: root.calc-valid
+                                    ? max(20px, min(48px, 48px * root.result-room / max(1px, measure.preferred-width)))
+                                    : 24px;
+                                font-weight: root.calc-valid ? 600 : 400;
+                                color: root.calc-valid ? #ffffff : Theme.text-muted;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                accessible-role: text;
+                            }
+                        }
+                    }
+
+                    if root.keypad: VerticalLayout {
+                        spacing: 6px;
+                        for r in 4: HorizontalLayout {
+                            spacing: 6px;
+                            for c in 5: KeypadKey {
+                                text: root.keys[r * 5 + c];
+                                name: root.key-names[r * 5 + c];
+                                strong: self.text == "=";
+                                clicked => { root.press(self.text); }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: 1px;
+                    background: Theme.stroke-hairline;
+                }
+
+                VerticalLayout {
+                    width: Theme.calc-history-width - 1px;
+                    padding: 8px;
+                    padding-top: 12px;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        padding-top: 4px;
+                        padding-bottom: 8px;
+                        Text {
+                            text: "History";
+                            font-family: Theme.font-text;
+                            font-size: 12px;
+                            color: Theme.text-muted;
+                        }
+                    }
+                    if root.calc-history.length == 0: HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        Text {
+                            text: "Press Enter to save a result here.";
+                            font-family: Theme.font-text;
+                            font-size: 12px;
+                            color: Theme.text-muted;
+                            wrap: word-wrap;
+                        }
+                    }
+                    Flickable {
+                        vertical-stretch: 1;
+                        content-height: history-list.preferred-height;
+                        history-list := VerticalLayout {
+                            width: parent.width;
+                            alignment: start;
+                            for entry in root.calc-history: HistoryItem {
+                                entry: entry;
+                                motion: root.motion;
+                                clicked => { root.insert(entry.insert); }
+                            }
+                        }
+                    }
                 }
             }
         }

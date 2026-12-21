@@ -6,6 +6,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+beeline-calc.workspace = true
 beeline-platform.workspace = true
 beeline-search.workspace = true
 slint.workspace = true

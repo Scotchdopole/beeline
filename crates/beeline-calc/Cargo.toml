@@ -1,0 +1,13 @@
+[package]
+name = "beeline-calc"
+description = "Beeline's calculator: lexer, parser, exact evaluator and number formatting. Pure Rust, no I/O."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Exact decimal arithmetic (0.1 + 0.2 = 0.3), see ADR-004.
+rust_decimal.workspace = true
+
+[lints]
+workspace = true

@@ -17,12 +17,15 @@ export global Theme {
     out property <color> stroke-hairline: #ffffff14;   // white 8 %
     out property <color> stroke-edge: #ffffff1a;       // white 10 %
     out property <color> stroke-key: #ffffff2e;        // key hint outline, white 18 %
+    out property <color> fill-key: #ffffff0f;          // keypad keys and view buttons, white 6 %
+    out property <color> fill-key-strong: #ffffff33;   // the = key, white 20 %
     out property <color> shadow: #00000073;            // black 45 %
 
     // Shape
     out property <length> radius-window: 24px;
     out property <length> radius-row: 16px;
     out property <length> radius-button: 12px;
+    out property <length> radius-key: 14px;            // keypad keys, history items
     out property <length> radius-hint: 6px;
 
     // Size and space
@@ -36,6 +39,11 @@ export global Theme {
     out property <length> message-height: 54px;
     // Two-line message with an icon (launch failure): 16 + 19 + 2 + 16 + 18 + 1 px.
     out property <length> notice-height: 72px;
+
+    // Calculator view (heights also in src/layout.rs)
+    out property <length> calc-header-height: 56px;
+    out property <length> calc-history-width: 220px;
+    out property <length> key-height: 46px;
 
     // Type (Segoe UI Variable optical sizes)
     out property <string> font-display: "Segoe UI Variable Display";

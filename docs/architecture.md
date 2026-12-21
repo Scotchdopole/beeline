@@ -7,7 +7,7 @@ Status: **draft for approval** (Phase 1). Requirements live in `specification.md
 - **Rust** (stable, MSVC toolchain, edition 2024).
 - **Slint 1.19** for UI, winit backend, **software renderer** only (see ADR-002).
 - **windows-rs** for all Win32/WinRT/COM interop.
-- Small, deliberate dependency set: `slint`, `windows`, `serde` + `serde_json` (app cache, launch history), `png` (icon cache); planned: `rust_decimal`, `toml`, `ureq` (blocking HTTP on worker threads), `tracing`. No async runtime.
+- Small, deliberate dependency set: `slint`, `windows`, `serde` + `serde_json` (app cache, launch history), `png` (icon cache), `rust_decimal` (exact calculator arithmetic); planned: `toml`, `ureq` (blocking HTTP on worker threads), `tracing`. No async runtime.
 
 ## Workspace layout
 
@@ -56,7 +56,8 @@ input ─┬─ currency parser ─► conversion result (if rates cached)
        └─ search index ────► ranked apps + settings pages
 ```
 
-Results merge into one ordered list: a recognized calculation or conversion takes the top slot, apps follow.
+A recognized calculation replaces the result list: its answer sits at the end of the search field (approved mockup);
+an incomplete expression falls through to the app search. Conversions (Phase 5) take the top slot, apps follow.
 
 ## Data on disk
 

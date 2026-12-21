@@ -120,6 +120,11 @@ impl PanelHost {
         }
     }
 
+    /// Puts `text` on the clipboard. Returns `false` if another app held it.
+    pub fn copy_text(&self, text: &str) -> bool {
+        crate::clipboard::set_text(self.content, text)
+    }
+
     /// Resizes the backdrop to a panel `height` (logical px).
     pub fn animate_height(&self, height: f32, motion: Motion) {
         if let Some(backdrop) = &self.backdrop {
