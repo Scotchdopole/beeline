@@ -7,7 +7,13 @@ publish.workspace = true
 
 [dependencies]
 beeline-platform.workspace = true
+beeline-search.workspace = true
 slint.workspace = true
+# The cached app list and the launch history are small JSON files.
+serde.workspace = true
+serde_json.workspace = true
+# The icon cache: one small PNG per app.
+png.workspace = true
 
 [build-dependencies]
 # Compiles the `.slint` files in `ui/` (design tokens live in their own file).

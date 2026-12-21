@@ -143,3 +143,61 @@ window rectangle with that radius. `SetWindowRgn` gives jagged (unantialiased) c
   "click outside" and closes, which matches the design.
 - Not yet checked with transparency effects actually switched off in Windows Settings (only via `BEE_SOLID`),
   on a second monitor, or at other display scales.
+
+---
+
+## ADR-007 — Resident launcher: discovery, launching and the listener thread
+
+**Status:** accepted 2026-12-21 (Phase 3, measured on this PC)
+
+**Decisions.**
+- **App list** = `shell:AppsFolder`, enumerated with `IShellItem`/`IEnumShellItems` on a worker thread. The id is
+  the item's parsing name (its AppUserModelID); "packaged" = it has `System.AppUserModel.PackageFamilyName`.
+- **"Run as administrator" is offered exactly when Windows offers it**: the item's own context menu has the
+  `runas` verb. This is more accurate than "never for Store apps": Windows Terminal is a Store app that supports
+  it, Calculator and Settings don't, web links don't.
+- **Launching** = `ShellExecuteEx` with the item's ID list and `SEE_MASK_INVOKEIDLIST` (verb `runas` when
+  elevated), i.e. the same verbs Start runs. This covers Win32 and packaged apps alike, so
+  `IApplicationActivationManager` is not needed. Settings pages: `ShellExecuteEx` on the curated `ms-settings:` URI.
+  Launches run on a short-lived worker thread (the call blocks during the UAC prompt). `ERROR_CANCELLED` (UAC
+  declined) is silent; any other failure shows "Couldn't open …" and triggers a refresh of the app list.
+- **Caches** in `%LOCALAPPDATA%\Beeline`: `apps.json` (app list), `icons\<hash>-<px>.png` (premultiplied RGBA at
+  the physical icon size), `history.json`. Each file is written to a temporary file and renamed over the old one.
+  A restart shows the cached list and icons within ~60–85 ms; the real list replaces it ~3 s later if it changed.
+- **Refreshing** waits on Windows notifications only: `FindFirstChangeNotification` on both Start Menu
+  "Programs" folders and `PackageCatalog` install/update/uninstall events, settled for 2 s.
+- **Listener thread**: one hidden window owning the `WH_KEYBOARD_LL` hook (ADR-001), `RegisterHotKey(Alt+Space)`,
+  the tray icon (`Shell_NotifyIcon`, re-added on `TaskbarCreated`) and the "show" message from a second copy.
+  The hook re-installs itself every 30 s (Windows silently drops a hook that once answered too slowly).
+  "Pause Windows key" in the tray removes the hook until resumed.
+- **Single instance**: a session-local named mutex; a second copy finds the listener window by class name, lets
+  it take the foreground (`AllowSetForegroundWindow`) and asks it to show the panel.
+- **Showing and hiding** the two panel windows is done by `beeline-platform` with `ShowWindow`, not by Slint:
+  winit re-applies its own window styles on every show (which would bring back a taskbar button). Slint's
+  window stays "shown" for its whole life; the panel is off screen until the platform layer has styled it.
+- `--background` starts without opening the panel (for "Start with Windows" in Phase 6).
+
+**Measurements** (release build, 2560×1440 at 165 Hz, 144 apps):
+
+| Check | Result |
+|---|---|
+| Search per keystroke, 2,000 items (`beeline-search` bench) | average 0.26 ms, worst 0.6 ms |
+| Windows key → panel show call (app log) | 5–8 ms |
+| Windows key → first visible change on screen (screen polling every 6–15 ms) | 19–53 ms, typically ~25 ms |
+| Windows key → Start menu | never opened during the tests |
+| Win+R while Beeline runs | Run dialog opens; Beeline doesn't react |
+| Keyboard focus after Windows key / Alt+Space / second copy | yes, every time |
+| Startup with caches → list and icons ready | 57 ms / 84 ms after start |
+| First start without caches → app list / icons | 3.2 s / ~4.5 s more (worker thread) |
+| Idle CPU while hidden | 0.009 % (UI thread; Slint's text-cursor blink timer keeps ticking) |
+| Memory while running | 81 MB working set, 19.6 MB private |
+| Release binary | 11.0 MB |
+
+**Consequences / open items.**
+- Working set is above the 50 MB target: ~40 MB of it are shared Windows shell libraries loaded by the app list,
+  the admin check (~9 MB) and icon extraction, plus third-party modules that inject into every process.
+  `CoFreeUnusedLibrariesEx` freed almost nothing. Options for Phase 6: run discovery in a short-lived helper
+  process, or accept it (private memory is 19.6 MB).
+- Slint never stops its cursor blink timer after the window loses focus, so a hidden Beeline wakes twice a second.
+- Not verified yet: a physical Windows key, the UAC prompt (elevated launch, cancel), the tray menu (Pause, Quit),
+  Explorer restarting, a Windows key press while an elevated window has focus, transparency off, other scales.

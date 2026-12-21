@@ -9,7 +9,10 @@ export struct ResultRow {
     name: string,
     // Second line, e.g. "Settings"; empty for apps.
     detail: string,
-    // Letter shown in the placeholder icon tile (real app icons come in Phase 3).
+    // The app's icon; until it has loaded (or if there is none) a tile with
+    // the first letter is shown instead.
+    icon: image,
+    has-icon: bool,
     initial: string,
     can-elevate: bool,
 }
@@ -86,7 +89,13 @@ component ResultItem inherits Rectangle {
 
         VerticalLayout {
             alignment: center;
-            Rectangle {
+            if root.entry.has-icon: Image {
+                width: Theme.icon-size;
+                height: Theme.icon-size;
+                source: root.entry.icon;
+                image-fit: contain;
+            }
+            if !root.entry.has-icon: Rectangle {
                 width: Theme.icon-size;
                 height: Theme.icon-size;
                 border-radius: 7px;
@@ -166,6 +175,9 @@ export component SearchPanel inherits Window {
     in property <int> selected;
     // Shown instead of results when nothing matches.
     in property <string> message;
+    // Shown under the results after a launch failed (title empty = hidden).
+    in property <string> notice-title;
+    in property <string> notice-detail;
     in-out property <string> query <=> input.text;
 
     callback edited(string);
@@ -285,6 +297,56 @@ export component SearchPanel inherits Window {
                     motion: root.motion;
                     open => { root.activate(index, false); }
                     open-elevated => { root.activate(index, true); }
+                }
+            }
+
+            if root.notice-title != "": Rectangle {
+                height: 1px;
+                background: Theme.stroke-hairline;
+            }
+
+            // Launch failure: outline icon, title and a short explanation.
+            if root.notice-title != "": HorizontalLayout {
+                height: Theme.notice-height - 1px;
+                padding-left: Theme.text-inset;
+                padding-right: Theme.text-inset;
+                padding-top: 16px;
+                spacing: 12px;
+                alignment: start;
+                // 1 px lower than the title's top, as in the mockup.
+                VerticalLayout {
+                    alignment: start;
+                    padding-top: 1px;
+                    Path {
+                        width: 18px;
+                        height: 18px;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        commands: "M21 12 A9 9 0 1 0 3 12 A9 9 0 1 0 21 12 Z M12 7.5 L12 13 M12 16.5 L12.01 16.5";
+                        stroke: Theme.text-secondary;
+                        stroke-width: 1.8px;
+                        stroke-line-cap: round;
+                        fill: transparent;
+                    }
+                }
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: root.notice-title;
+                        font-family: Theme.font-text;
+                        font-size: 14px;
+                        color: Theme.text-secondary;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.notice-detail;
+                        font-family: Theme.font-text;
+                        font-size: 12px;
+                        color: Theme.text-muted;
+                        overflow: elide;
+                    }
                 }
             }
 

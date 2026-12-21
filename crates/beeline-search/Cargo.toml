@@ -1,0 +1,16 @@
+[package]
+name = "beeline-search"
+description = "Matching, ranking and launch history for Beeline. Pure Rust, no I/O."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Launch history is saved by the app as JSON.
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

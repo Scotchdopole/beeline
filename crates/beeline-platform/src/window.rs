@@ -9,7 +9,7 @@ use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, M
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WA_INACTIVE,
+    SW_HIDE, SW_SHOW, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, ShowWindow, SetWindowLongPtrW, SetWindowPos, WA_INACTIVE,
     WM_ACTIVATE, WS_CAPTION, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU,
     WS_THICKFRAME,
 };
@@ -73,6 +73,14 @@ pub(crate) fn move_to(hwnd: HWND, x: i32, y: i32) -> RECT {
         let _ = GetWindowRect(hwnd, &mut rect);
     }
     rect
+}
+
+/// Shows (without changing its styles) or hides the content window.
+pub(crate) fn set_visible(hwnd: HWND, visible: bool) {
+    // SAFETY: our own live window.
+    unsafe {
+        let _ = ShowWindow(hwnd, if visible { SW_SHOW } else { SW_HIDE });
+    }
 }
 
 /// Brings the content window to the foreground so it receives the keyboard.

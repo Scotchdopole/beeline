@@ -90,6 +90,24 @@ impl PanelHost {
         }
     }
 
+    /// Shows both windows (backdrop first) and gives the panel keyboard focus.
+    /// Returns `false` if Windows refused the focus.
+    ///
+    /// Beeline shows and hides the windows itself instead of through Slint: the
+    /// windowing library would re-apply its own window styles on every show and
+    /// undo [`window::style_content`] (for example, a taskbar button would appear).
+    pub fn show(&self) -> bool {
+        self.set_backdrop_visible(true);
+        window::set_visible(self.content, true);
+        window::activate(self.content)
+    }
+
+    /// Hides both windows (content first).
+    pub fn hide(&self) {
+        window::set_visible(self.content, false);
+        self.set_backdrop_visible(false);
+    }
+
     /// Gives the panel keyboard focus. Returns `false` if Windows refused.
     pub fn activate(&self) -> bool {
         window::activate(self.content)

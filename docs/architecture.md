@@ -7,7 +7,7 @@ Status: **draft for approval** (Phase 1). Requirements live in `specification.md
 - **Rust** (stable, MSVC toolchain, edition 2024).
 - **Slint 1.19** for UI, winit backend, **software renderer** only (see ADR-002).
 - **windows-rs** for all Win32/WinRT/COM interop.
-- Small, deliberate dependency set: `slint`, `windows`, `rust_decimal`, `serde` + `toml`, `ureq` (blocking HTTP on worker threads), `tracing`. No async runtime.
+- Small, deliberate dependency set: `slint`, `windows`, `serde` + `serde_json` (app cache, launch history), `png` (icon cache); planned: `rust_decimal`, `toml`, `ureq` (blocking HTTP on worker threads), `tracing`. No async runtime.
 
 ## Workspace layout
 
@@ -30,15 +30,18 @@ Pure crates (`search`, `calc`, `currency` minus its HTTP client) are fully unit-
 | Thread | Responsibility | Talks to UI via |
 |---|---|---|
 | **UI (main)** | Slint event loop, window, input; runs search + calc synchronously per keystroke (budget < 2 ms) | — |
-| **Hook** | `WH_KEYBOARD_LL` + message loop only. Callback does no allocation or I/O. Watchdog reinstalls the hook if Windows removed it. | `slint::invoke_from_event_loop` |
-| **Indexer** | COM enumeration of `shell:AppsFolder`, icon extraction, change watching; publishes an immutable index snapshot | `invoke_from_event_loop` (swap `Arc<Index>`) |
+| **Listener** | Hidden window: `WH_KEYBOARD_LL` hook (callback does no allocation or I/O), Alt+Space hotkey, tray icon, "show" from a second copy. Re-installs the hook every 30 s. | `slint::invoke_from_event_loop` |
+| **Indexer** | Loads the caches, enumerates `shell:AppsFolder`, extracts icons, writes the caches; sends the app list and icon batches | `invoke_from_event_loop` (the UI thread builds the search index) |
+| **App watcher** | Waits on Start Menu folder changes and package events, then asks the indexer to refresh | channel to the indexer |
+| **History writer** | Writes `history.json` after each launch | channel from the UI thread |
+| **Launch** (one per launch) | `ShellExecuteEx`, which may wait for the UAC prompt | `invoke_from_event_loop` on failure |
 | **Network** | Exchange rates (≤ 1/day), update check (≤ 1/day) | `invoke_from_event_loop` |
 
 The UI thread never blocks on disk, COM enumeration or the network.
 
 ## Show/hide path (the latency-critical path)
 
-1. At startup the window is created, the acrylic backdrop applied, and the window hidden.
+1. At startup the window is created off screen, styled, the backdrop window attached (ADR-006), and both hidden by `beeline-platform` (not by Slint, see ADR-007).
 2. Win tap → hook thread detects lone tap → injects mask sequence → posts "toggle" to the UI thread.
 3. UI thread repositions (primary monitor), shows, takes foreground + focus, starts the entry animation.
 4. Esc / focus loss / launch → exit animation → hide. Nothing is destroyed; state is reset.
@@ -58,7 +61,7 @@ Results merge into one ordered list: a recognized calculation or conversion take
 ## Data on disk
 
 - `%APPDATA%\Beeline\config.toml` — settings (human-readable).
-- `%LOCALAPPDATA%\Beeline\` — `index.bin`, `icons/`, `rates.json`, `history.json`, `logs/`.
+- `%LOCALAPPDATA%\Beeline\` — `apps.json` (app list), `icons/` (one PNG per app and size), `history.json`; later `rates.json`, `logs/`.
 
 ## Error handling and logging
 

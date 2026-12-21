@@ -1,0 +1,524 @@
+//! The background thread that notices when the user wants Beeline: a lone tap of
+//! the Windows key (low-level keyboard hook, ADR-001), the Alt+Space hotkey, the
+//! tray icon, and a second copy of Beeline being started. It owns a hidden window
+//! for the hotkey, the tray icon and messages from the hook.
+
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicIsize, Ordering};
+use std::sync::mpsc;
+use std::thread::JoinHandle;
+
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateBitmap, CreateDIBSection, DIB_RGB_COLORS, DeleteObject,
+};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, MOD_ALT, MOD_NOREPEAT,
+    RegisterHotKey, SendInput, UnregisterHotKey, VIRTUAL_KEY, VK_LWIN, VK_RWIN, VK_SPACE,
+};
+use windows::Win32::UI::Shell::{
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_NONE, NIIF_RESPECT_QUIET_TIME, NIM_ADD, NIM_DELETE,
+    NIM_MODIFY, NIM_SETVERSION, NIN_SELECT, NINF_KEY, NOTIFYICON_VERSION_4, NOTIFYICONDATAW,
+    Shell_NotifyIconW,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    AppendMenuW, CallNextHookEx, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
+    DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GWLP_USERDATA, GetMessageW, GetSystemMetrics,
+    GetWindowLongPtrW, HC_ACTION, HHOOK, HICON, ICONINFO, KBDLLHOOKSTRUCT, KillTimer, MF_CHECKED,
+    MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
+    RegisterWindowMessageW, SM_CXSMICON, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowsHookExW,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL,
+    WM_APP, WM_CONTEXTMENU, WM_DESTROY, WM_HOTKEY, WM_KEYDOWN, WM_NULL,
+    WM_SYSKEYDOWN, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_OVERLAPPED,
+};
+use windows_core::{PCWSTR, w};
+
+use crate::PlatformError;
+
+/// Why the panel should open, close or the app quit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trigger {
+    /// A lone tap of the Windows key: toggle the panel.
+    WinKey,
+    /// The fallback shortcut (Alt+Space): toggle the panel.
+    Hotkey,
+    /// The tray icon or a second copy of Beeline: show the panel.
+    Open,
+    /// "Quit" in the tray menu.
+    Quit,
+}
+
+/// Words the tray shows; they live with the rest of the UI text in the app.
+#[derive(Clone, Copy, Debug)]
+pub struct TrayText {
+    pub tooltip: &'static str,
+    pub open: &'static str,
+    pub pause: &'static str,
+    pub quit: &'static str,
+    /// Notification when Alt+Space can't be registered: title and body.
+    pub hotkey_taken: (&'static str, &'static str),
+    /// Notification when the Windows key can't be watched: title and body.
+    pub winkey_unavailable: (&'static str, &'static str),
+}
+
+/// What the listener managed to set up.
+#[derive(Clone, Copy, Debug)]
+pub struct ListenerStatus {
+    pub winkey: bool,
+    pub hotkey: bool,
+    pub tray: bool,
+}
+
+/// Runs until dropped. `on_trigger` is called on the listener thread.
+pub struct Listener {
+    window: isize,
+    thread: Option<JoinHandle<()>>,
+    status: ListenerStatus,
+}
+
+/// Class name of the hidden window; a second copy of Beeline finds it by this name.
+pub(crate) const CLASS_NAME: PCWSTR = w!("Beeline.Listener");
+/// Posted by a second copy of Beeline: show the panel.
+pub(crate) const WM_BEELINE_SHOW: u32 = WM_APP + 1;
+const WM_BEELINE_TAP: u32 = WM_APP + 2;
+const WM_BEELINE_TRAY: u32 = WM_APP + 3;
+const WM_BEELINE_STOP: u32 = WM_APP + 4;
+
+const HOTKEY_ID: i32 = 1;
+const WATCHDOG_TIMER: usize = 1;
+/// Windows silently drops a low-level hook that once answered too slowly (for
+/// example while the PC was under heavy load); re-installing it every 30 s puts
+/// it back. Costs microseconds.
+const WATCHDOG_MS: u32 = 30_000;
+
+const MENU_OPEN: u32 = 1;
+const MENU_PAUSE: u32 = 2;
+const MENU_QUIT: u32 = 3;
+
+/// dwExtraInfo marker on keys Beeline injects itself; the hook ignores them.
+const SELF_MARKER: usize = 0xBEE1_0001;
+/// An unassigned virtual key: "Win + this" keeps the Start menu closed.
+const MASK_VK: u16 = 0xE8;
+
+// Hook state. The hook callback must not allocate, lock or do I/O, so it
+// only touches these atomics, SendInput and PostMessage.
+static WIN_DOWN: AtomicBool = AtomicBool::new(false);
+static OTHER_KEY: AtomicBool = AtomicBool::new(false);
+static LISTENER_WINDOW: AtomicIsize = AtomicIsize::new(0);
+static TRIGGER_TICKS: AtomicI64 = AtomicI64::new(0);
+
+impl Listener {
+    pub fn start(text: TrayText, on_trigger: impl Fn(Trigger) + Send + 'static) -> Result<Self, PlatformError> {
+        let (ready, started) = mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("beeline-listener".into())
+            .spawn(move || run(text, Box::new(on_trigger), &ready))
+            .map_err(|_| PlatformError::Thread)?;
+        match started.recv() {
+            Ok(Some((window, status))) => Ok(Self { window, thread: Some(thread), status }),
+            _ => {
+                let _ = thread.join();
+                Err(PlatformError::Thread)
+            }
+        }
+    }
+
+    pub fn status(&self) -> ListenerStatus {
+        self.status
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        // SAFETY: posts to the listener's own window; if it is already gone the
+        // call just fails.
+        unsafe {
+            let _ = PostMessageW(Some(HWND(self.window as *mut _)), WM_BEELINE_STOP, WPARAM(0), LPARAM(0));
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Milliseconds since the last Windows-key or hotkey trigger (for timing logs).
+pub fn ms_since_trigger() -> f64 {
+    let then = TRIGGER_TICKS.load(Ordering::Relaxed);
+    let (mut now, mut frequency) = (0i64, 0i64);
+    // SAFETY: valid out-pointers.
+    unsafe {
+        let _ = QueryPerformanceCounter(&mut now);
+        let _ = QueryPerformanceFrequency(&mut frequency);
+    }
+    if then == 0 || frequency == 0 { f64::NAN } else { (now - then) as f64 * 1000.0 / frequency as f64 }
+}
+
+fn mark_trigger() {
+    let mut now = 0i64;
+    // SAFETY: valid out-pointer.
+    unsafe {
+        let _ = QueryPerformanceCounter(&mut now);
+    }
+    TRIGGER_TICKS.store(now, Ordering::Relaxed);
+}
+
+struct State {
+    on_trigger: Box<dyn Fn(Trigger) + Send>,
+    text: TrayText,
+    hook: Option<HHOOK>,
+    paused: bool,
+    icon: Option<HICON>,
+    taskbar_created: u32,
+}
+
+type Ready = mpsc::Sender<Option<(isize, ListenerStatus)>>;
+
+fn run(text: TrayText, on_trigger: Box<dyn Fn(Trigger) + Send>, ready: &Ready) {
+    let Some(window) = create_window() else {
+        let _ = ready.send(None);
+        return;
+    };
+    LISTENER_WINDOW.store(window.0 as isize, Ordering::Relaxed);
+    // SAFETY: registering a well-known shell message name.
+    let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
+    let state = Box::new(State { on_trigger, text, hook: install_hook(), paused: false, icon: tray_icon(), taskbar_created });
+    let winkey = state.hook.is_some();
+    // SAFETY: the hotkey is registered for our own window and unregistered on WM_DESTROY.
+    let hotkey = unsafe { RegisterHotKey(Some(window), HOTKEY_ID, MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32) }.is_ok();
+    let state = Box::into_raw(state);
+    // SAFETY: the window keeps the State pointer until WM_DESTROY frees it; only
+    // this thread runs the window procedure.
+    let tray = unsafe {
+        SetWindowLongPtrW(window, GWLP_USERDATA, state as isize);
+        let _ = SetTimer(Some(window), WATCHDOG_TIMER, WATCHDOG_MS, None);
+        let tray = add_tray_icon(window, &*state);
+        if !hotkey {
+            notify(window, (*state).text.hotkey_taken);
+        } else if !winkey {
+            notify(window, (*state).text.winkey_unavailable);
+        }
+        tray
+    };
+    let _ = ready.send(Some((window.0 as isize, ListenerStatus { winkey, hotkey, tray })));
+
+    let mut message = MSG::default();
+    // SAFETY: the standard message loop of this thread. Low-level hook callbacks
+    // are delivered while it pumps.
+    unsafe {
+        while GetMessageW(&mut message, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    LISTENER_WINDOW.store(0, Ordering::Relaxed);
+}
+
+fn create_window() -> Option<HWND> {
+    // SAFETY: registers a class with a static window procedure and creates a
+    // hidden tool window owned by this thread. It is never shown.
+    unsafe {
+        let instance: HINSTANCE = GetModuleHandleW(None).ok()?.into();
+        let class = WNDCLASSW { lpfnWndProc: Some(window_proc), hInstance: instance, lpszClassName: CLASS_NAME, ..Default::default() };
+        RegisterClassW(&class);
+        CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            CLASS_NAME,
+            w!("Beeline"),
+            WS_OVERLAPPED,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(instance),
+            None,
+        )
+        .ok()
+    }
+}
+
+fn install_hook() -> Option<HHOOK> {
+    WIN_DOWN.store(false, Ordering::Relaxed);
+    OTHER_KEY.store(false, Ordering::Relaxed);
+    // SAFETY: installs a global low-level keyboard hook served by this thread's
+    // message loop; removed with UnhookWindowsHookEx.
+    unsafe {
+        let module = GetModuleHandleW(None).ok()?;
+        SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), Some(module.into()), 0).ok()
+    }
+}
+
+fn remove_hook(hook: HHOOK) {
+    // SAFETY: a hook installed by `install_hook` on this thread.
+    unsafe {
+        let _ = UnhookWindowsHookEx(hook);
+    }
+}
+
+fn key_input(vk: u16, up: bool) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(vk),
+                wScan: 0,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) },
+                time: 0,
+                dwExtraInfo: SELF_MARKER,
+            },
+        },
+    }
+}
+
+/// "Suppress and replay" (ADR-001): Win key-down always passes, so every Win+
+/// shortcut works. On a lone Win key-up the real key-up is swallowed and
+/// [mask down, mask up, Win up] injected in one batch, so the shell sees
+/// "Win + another key" and keeps Start closed. No allocation, logging or I/O here.
+unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 {
+        // SAFETY: for WH_KEYBOARD_LL with HC_ACTION, lparam points to a KBDLLHOOKSTRUCT.
+        let key = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
+        if key.dwExtraInfo != SELF_MARKER {
+            let vk = key.vkCode as u16;
+            let message = wparam.0 as u32;
+            let down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
+            if vk == VK_LWIN.0 || vk == VK_RWIN.0 {
+                if down {
+                    // Auto-repeat sends more key-downs; only the first starts a press.
+                    if !WIN_DOWN.swap(true, Ordering::Relaxed) {
+                        OTHER_KEY.store(false, Ordering::Relaxed);
+                    }
+                } else if WIN_DOWN.swap(false, Ordering::Relaxed) && !OTHER_KEY.load(Ordering::Relaxed) {
+                    let batch = [key_input(MASK_VK, false), key_input(MASK_VK, true), key_input(vk, true)];
+                    mark_trigger();
+                    // SAFETY: a valid INPUT array; posting to our own window.
+                    unsafe {
+                        SendInput(&batch, std::mem::size_of::<INPUT>() as i32);
+                        let window = HWND(LISTENER_WINDOW.load(Ordering::Relaxed) as *mut _);
+                        let _ = PostMessageW(Some(window), WM_BEELINE_TAP, WPARAM(0), LPARAM(0));
+                    }
+                    return LRESULT(1);
+                }
+            } else if WIN_DOWN.load(Ordering::Relaxed) {
+                OTHER_KEY.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+    // SAFETY: forwards the unmodified hook arguments.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+unsafe extern "system" fn window_proc(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // SAFETY: GWLP_USERDATA holds the State set up in `run` (or 0 before that);
+    // it is only used on this thread and freed exactly once, on WM_DESTROY.
+    let state = unsafe { GetWindowLongPtrW(window, GWLP_USERDATA) } as *mut State;
+    if state.is_null() {
+        // SAFETY: default handling for messages before the state exists.
+        return unsafe { DefWindowProcW(window, message, wparam, lparam) };
+    }
+    // SAFETY: see above.
+    let state = unsafe { &mut *state };
+    match message {
+        WM_BEELINE_TAP => (state.on_trigger)(Trigger::WinKey),
+        WM_HOTKEY if wparam.0 == HOTKEY_ID as usize => {
+            mark_trigger();
+            (state.on_trigger)(Trigger::Hotkey);
+        }
+        WM_BEELINE_SHOW => (state.on_trigger)(Trigger::Open),
+        WM_BEELINE_TRAY => match (lparam.0 & 0xFFFF) as u32 {
+            NIN_SELECT | NIN_KEYSELECT => (state.on_trigger)(Trigger::Open),
+            WM_CONTEXTMENU => {
+                let x = (wparam.0 & 0xFFFF) as i16 as i32;
+                let y = ((wparam.0 >> 16) & 0xFFFF) as i16 as i32;
+                show_menu(window, state, POINT { x, y });
+            }
+            _ => {}
+        },
+        WM_TIMER if wparam.0 == WATCHDOG_TIMER => {
+            if !state.paused {
+                if let Some(hook) = state.hook.take() {
+                    remove_hook(hook);
+                }
+                state.hook = install_hook();
+            }
+        }
+        WM_BEELINE_STOP => {
+            // SAFETY: destroying our own window on its own thread.
+            unsafe {
+                let _ = DestroyWindow(window);
+            }
+        }
+        WM_DESTROY => {
+            // SAFETY: undoes everything `run` set up, then frees the State.
+            unsafe {
+                let _ = KillTimer(Some(window), WATCHDOG_TIMER);
+                let _ = UnregisterHotKey(Some(window), HOTKEY_ID);
+                if let Some(hook) = state.hook.take() {
+                    remove_hook(hook);
+                }
+                let data = tray_data(window);
+                let _ = Shell_NotifyIconW(NIM_DELETE, &data);
+                if let Some(icon) = state.icon.take() {
+                    let _ = DestroyIcon(icon);
+                }
+                SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+                drop(Box::from_raw(state as *mut State));
+                PostQuitMessage(0);
+            }
+        }
+        _ if message == state.taskbar_created && message != 0 => {
+            // Explorer restarted: the tray icon must be added again.
+            add_tray_icon(window, state);
+        }
+        // SAFETY: default handling for everything else.
+        _ => return unsafe { DefWindowProcW(window, message, wparam, lparam) },
+    }
+    LRESULT(0)
+}
+
+fn show_menu(window: HWND, state: &mut State, at: POINT) {
+    // SAFETY: a popup menu created, shown and destroyed here. Making our window
+    // the foreground window first (and posting WM_NULL after) is the documented
+    // way to let the menu close when the user clicks elsewhere.
+    let chosen = unsafe {
+        let Ok(menu) = CreatePopupMenu() else { return };
+        let _ = AppendMenuW(menu, MF_STRING, MENU_OPEN as usize, &windows_core::HSTRING::from(state.text.open));
+        let pause_flags = MF_STRING | if state.paused { MF_CHECKED } else { MF_UNCHECKED };
+        let _ = AppendMenuW(menu, pause_flags, MENU_PAUSE as usize, &windows_core::HSTRING::from(state.text.pause));
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+        let _ = AppendMenuW(menu, MF_STRING, MENU_QUIT as usize, &windows_core::HSTRING::from(state.text.quit));
+        let _ = SetForegroundWindow(window);
+        let chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, None, window, None);
+        let _ = PostMessageW(Some(window), WM_NULL, WPARAM(0), LPARAM(0));
+        let _ = DestroyMenu(menu);
+        chosen.0 as u32
+    };
+    match chosen {
+        MENU_OPEN => (state.on_trigger)(Trigger::Open),
+        MENU_PAUSE => {
+            state.paused = !state.paused;
+            if state.paused {
+                if let Some(hook) = state.hook.take() {
+                    remove_hook(hook);
+                }
+            } else {
+                state.hook = install_hook();
+            }
+        }
+        MENU_QUIT => (state.on_trigger)(Trigger::Quit),
+        _ => {}
+    }
+}
+
+const TRAY_ID: u32 = 1;
+/// The tray icon chosen with the keyboard (NIN_SELECT | NINF_KEY).
+const NIN_KEYSELECT: u32 = NIN_SELECT | NINF_KEY;
+
+fn tray_data(window: HWND) -> NOTIFYICONDATAW {
+    NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: window,
+        uID: TRAY_ID,
+        ..Default::default()
+    }
+}
+
+fn copy_text(target: &mut [u16], text: &str) {
+    let mut end = 0;
+    let room = target.len().saturating_sub(1);
+    for (slot, unit) in target.iter_mut().take(room).zip(text.encode_utf16()) {
+        *slot = unit;
+        end += 1;
+    }
+    if let Some(terminator) = target.get_mut(end) {
+        *terminator = 0;
+    }
+}
+
+fn add_tray_icon(window: HWND, state: &State) -> bool {
+    let mut data = tray_data(window);
+    data.uFlags = NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP | if state.icon.is_some() { NIF_ICON } else { Default::default() };
+    data.uCallbackMessage = WM_BEELINE_TRAY;
+    data.hIcon = state.icon.unwrap_or_default();
+    copy_text(&mut data.szTip, state.text.tooltip);
+    data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
+    // SAFETY: a fully initialised NOTIFYICONDATAW for our own window.
+    unsafe { Shell_NotifyIconW(NIM_ADD, &data).as_bool() && Shell_NotifyIconW(NIM_SETVERSION, &data).as_bool() }
+}
+
+/// A quiet tray notification (respects Do not disturb).
+fn notify(window: HWND, (title, body): (&str, &str)) {
+    let mut data = tray_data(window);
+    data.uFlags = NIF_INFO;
+    data.dwInfoFlags = NIIF_NONE | NIIF_RESPECT_QUIET_TIME;
+    copy_text(&mut data.szInfoTitle, title);
+    copy_text(&mut data.szInfo, body);
+    // SAFETY: a fully initialised NOTIFYICONDATAW for our existing tray icon.
+    unsafe {
+        let _ = Shell_NotifyIconW(NIM_MODIFY, &data);
+    }
+}
+
+/// The tray icon: a white magnifier, matching the panel's search icon, drawn at
+/// the small-icon size Windows asks for (so it is sharp at any display scale).
+fn tray_icon() -> Option<HICON> {
+    // SAFETY: plain metric query.
+    let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 64);
+    let pixels = magnifier(size as usize);
+    let header = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: size,
+            biHeight: -size,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    // SAFETY: a DIB section of exactly `size`×`size` 32-bit pixels is filled from
+    // `pixels` (same length); both bitmaps are deleted after CreateIconIndirect,
+    // which copies them.
+    unsafe {
+        let mut bits = std::ptr::null_mut();
+        let color = CreateDIBSection(None, &header, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
+        if bits.is_null() {
+            let _ = DeleteObject(color.into());
+            return None;
+        }
+        std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast::<u8>(), pixels.len());
+        let mask_bits = vec![0u8; (size as usize).div_ceil(16) * 2 * size as usize];
+        let mask = CreateBitmap(size, size, 1, 1, Some(mask_bits.as_ptr().cast()));
+        let info = ICONINFO { fIcon: true.into(), xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: color };
+        let icon = CreateIconIndirect(&info).ok();
+        let _ = DeleteObject(color.into());
+        let _ = DeleteObject(mask.into());
+        icon
+    }
+}
+
+/// Premultiplied BGRA pixels of a white magnifier (ring and handle), anti-aliased.
+fn magnifier(size: usize) -> Vec<u8> {
+    let s = size as f32;
+    let (cx, cy, radius, ring) = (0.42 * s, 0.42 * s, 0.27 * s, 0.075 * s);
+    let (hx0, hy0, hx1, hy1, handle) = (0.62 * s, 0.62 * s, 0.86 * s, 0.86 * s, 0.085 * s);
+    let mut out = vec![0u8; size * size * 4];
+    for y in 0..size {
+        for x in 0..size {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            let ring_distance = (((px - cx).powi(2) + (py - cy).powi(2)).sqrt() - radius).abs() - ring;
+            // Distance to the handle segment.
+            let (dx, dy) = (hx1 - hx0, hy1 - hy0);
+            let t = (((px - hx0) * dx + (py - hy0) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+            let handle_distance = ((px - hx0 - t * dx).powi(2) + (py - hy0 - t * dy).powi(2)).sqrt() - handle;
+            let coverage = (0.5 - ring_distance.min(handle_distance)).clamp(0.0, 1.0);
+            let value = (coverage * 255.0).round() as u8;
+            let i = (y * size + x) * 4;
+            out[i..i + 4].copy_from_slice(&[value, value, value, value]);
+        }
+    }
+    out
+}

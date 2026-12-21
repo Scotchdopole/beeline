@@ -39,8 +39,8 @@ Not in v1: files, folders, web search, system commands.
 
 ## 4. Launching
 
-- Normal launch: `ShellExecuteEx` / `IApplicationActivationManager` for packaged apps.
-- **Run as administrator:** Ctrl+Shift+Enter, or a shield action on the selected result. Uses `ShellExecuteEx` with the `runas` verb; Windows always shows its UAC prompt. Hidden for packaged (Store/MSIX) apps, which generally cannot be elevated.
+- Normal launch: `ShellExecuteEx` on the app's `shell:AppsFolder` item (Win32 and packaged apps alike).
+- **Run as administrator:** Ctrl+Shift+Enter, or a shield action on the selected result. Uses `ShellExecuteEx` with the `runas` verb; Windows always shows its UAC prompt. Offered exactly when Windows itself offers it in the app's context menu (most Store apps can't be elevated; Windows Terminal can). See ADR-007.
 - Beeline itself never runs elevated and never bypasses UAC.
 - UAC cancellation is a silent no-op; launch failures show a short, human-readable message (no stack traces).
 
@@ -118,4 +118,4 @@ Measured, not assumed. Baselines from Phase 1 prototypes in `docs/decisions.md`.
 ## 11. Open decisions
 
 1. **Project licence** — MIT/Apache-2.0 (recommended; Slint used under its royalty-free licence, requires a visible "Made with Slint" attribution, e.g. in About) or GPL-3.0.
-2. **Search over localized names** — Store apps appear under localized names (e.g. Czech "Terminál", "Kalkulačka"); matching ignores accents. Whether to also match the English name is decided in Phase 3.
+2. ~~Search over localized names~~ — resolved in Phase 3: apps are matched by the name Windows shows (now English on the owner's PC); accents are ignored.

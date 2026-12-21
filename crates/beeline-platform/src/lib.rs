@@ -1,25 +1,41 @@
 //! All Windows interop for Beeline. This is the only crate that contains
 //! `unsafe` code; every `unsafe` block states why it is sound.
 
+mod apps;
 mod backdrop;
+mod instance;
+mod launch;
+mod listener;
 mod panel;
 mod system;
+mod watch;
 mod window;
 
+pub use apps::{ComApartment, IconPixels, InstalledApp, SETTINGS_APP_ID, app_icon, installed_apps};
+pub use instance::{SingleInstance, show_running_instance};
+pub use launch::{LaunchError, open_app, open_settings};
+pub use listener::{Listener, ListenerStatus, TrayText, Trigger, ms_since_trigger};
 pub use panel::{Motion, PanelGeometry, PanelHost, window_available};
 pub use system::{SystemPreferences, system_preferences};
+pub use watch::AppWatcher;
 
 /// Errors from the platform layer.
 #[derive(Debug)]
 pub enum PlatformError {
     /// The UI window has no Win32 handle (not created yet, or not a Win32 window).
     NoWindow,
+    /// A COM or shell call failed.
+    Com,
+    /// A background thread or its Windows resources couldn't be created.
+    Thread,
 }
 
 impl std::fmt::Display for PlatformError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NoWindow => f.write_str("the window isn't available"),
+            Self::Com => f.write_str("Windows couldn't list the apps"),
+            Self::Thread => f.write_str("a background task couldn't start"),
         }
     }
 }
