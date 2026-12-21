@@ -75,13 +75,14 @@ UI: inline result + copy (Enter copies), and a **calculator button shown only wh
 | Swap | A button reverses the direction and recalculates instantly |
 | Errors | Unsupported code → no currency result; no network and no cache → clear "rates unavailable" state |
 
-## 7. Visual design (direction; details approved in Phase 2 via HTML mockups)
+## 7. Visual design (approved 2026-12-20; full tokens in `docs/design-system.md`)
 
-- Dark only. Native **acrylic** backdrop (verified working, see `docs/decisions.md`), solid fallback when transparency is off or unsupported.
+- Dark only. **Acrylic** backdrop, solid fallback when transparency is off or unsupported.
 - **No color accent**: selection, focus and highlights use white/neutral tones only.
-- Font: macOS SF Pro Rounded is licensed for Apple platforms only and cannot ship on Windows → a **bundled open-licence rounded font** (candidates: Nunito, Quicksand, M PLUS Rounded 1c; chosen in mockups), fallback Segoe UI Variable.
-- Corner radius follows the native Windows 11 window radius (8 px, drawn by DWM) so the backdrop, shadow and border stay native.
-- Motion: short, deliberate transitions; respects the Windows "Animation effects" (reduced motion) setting.
+- Font: **Segoe UI Variable** (Windows 11 system font, not bundled), Display / Text / Small optical sizes.
+- **Window corner radius 24 px**, larger than the native 8 px, so Beeline draws its own rounded backdrop and shadow (ADR-006); nested radii scale down from it.
+- **Real app icons** in results (extracted via the Shell, cached); Settings pages use the Settings app's icon.
+- Motion: opening 300 ms, closing 180 ms, calculator expand 400 ms; typing and keyboard selection are instant; respects the Windows "Animation effects" (reduced motion) setting.
 - English UI only; strings kept in one place.
 - Design work uses the `/frontend-design` skill throughout.
 
@@ -117,5 +118,4 @@ Measured, not assumed. Baselines from Phase 1 prototypes in `docs/decisions.md`.
 ## 11. Open decisions
 
 1. **Project licence** — MIT/Apache-2.0 (recommended; Slint used under its royalty-free licence, requires a visible "Made with Slint" attribution, e.g. in About) or GPL-3.0.
-2. **Font** — picked from rounded candidates during Phase 2 mockups.
-3. **App icons in results** — proposed (extracted via the Shell, cached); to be confirmed with the mockups.
+2. **Search over localized names** — Store apps appear under localized names (e.g. Czech "Terminál", "Kalkulačka"); matching ignores accents. Whether to also match the English name is decided in Phase 3.

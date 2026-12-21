@@ -1,0 +1,42 @@
+// Design tokens from docs/design-system.md (approved 2026-12-20).
+// No accent colour: every highlight is white at some opacity.
+
+export global Theme {
+    // Colour
+    out property <color> text-primary: #fffffff2;      // white 95 %
+    out property <color> text-secondary: #ffffffdb;    // white 86 %
+    out property <color> text-muted: #ffffff99;        // white 60 %
+    out property <color> text-faint: #ffffff8c;        // white 55 %, icons and placeholder
+    out property <color> surface-solid: #1f1f23;
+    out property <color> fill-selected: #ffffff1c;     // white 11 %
+    out property <color> fill-hover: #ffffff0d;        // white 5 %
+    out property <color> fill-control: #ffffff14;      // white 8 %
+    out property <color> fill-control-hover: #ffffff1f; // white 12 %
+    out property <color> fill-control-pressed: #ffffff2e; // white 18 %
+    out property <color> fill-icon: #ffffff24;         // placeholder icon tile
+    out property <color> stroke-hairline: #ffffff14;   // white 8 %
+    out property <color> stroke-edge: #ffffff1a;       // white 10 %
+    out property <color> stroke-key: #ffffff2e;        // key hint outline, white 18 %
+    out property <color> shadow: #00000073;            // black 45 %
+
+    // Shape
+    out property <length> radius-window: 24px;
+    out property <length> radius-row: 16px;
+    out property <length> radius-button: 12px;
+    out property <length> radius-hint: 6px;
+
+    // Size and space
+    out property <length> panel-width: 680px;
+    out property <length> field-height: 64px;
+    out property <length> row-height: 48px;
+    out property <length> row-gap: 2px;
+    out property <length> list-inset: 8px;
+    out property <length> text-inset: 24px;
+    out property <length> icon-size: 28px;
+    out property <length> message-height: 54px;
+
+    // Type (Segoe UI Variable optical sizes)
+    out property <string> font-display: "Segoe UI Variable Display";
+    out property <string> font-text: "Segoe UI Variable Text";
+    out property <string> font-small: "Segoe UI Variable Small";
+}

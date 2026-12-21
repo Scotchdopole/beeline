@@ -1,0 +1,306 @@
+// The search panel. The window is larger than the panel by `margin` on every
+// side so the shadow fits; that margin is transparent. When `solid` is false the
+// blurred, tinted 24 px surface and its shadow come from the backdrop window
+// underneath (ADR-006), so this window paints only the content.
+
+import { Theme } from "tokens.slint";
+
+export struct ResultRow {
+    name: string,
+    // Second line, e.g. "Settings"; empty for apps.
+    detail: string,
+    // Letter shown in the placeholder icon tile (real app icons come in Phase 3).
+    initial: string,
+    can-elevate: bool,
+}
+
+component KeyHint inherits Rectangle {
+    in property <string> text;
+    border-radius: Theme.radius-hint;
+    border-width: 1px;
+    border-color: Theme.stroke-key;
+    height: 18px;
+    width: label.preferred-width + 14px;
+    label := Text {
+        text: root.text;
+        font-family: Theme.font-small;
+        font-size: 11px;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+}
+
+component ShieldButton inherits Rectangle {
+    callback clicked;
+    in property <string> label;
+    width: 34px;
+    height: 34px;
+    border-radius: Theme.radius-button;
+    background: touch.pressed ? Theme.fill-control-pressed : touch.has-hover ? Theme.fill-control-hover : Theme.fill-control;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    Path {
+        width: 16px;
+        height: 16px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M12 3 L5 6 L5 11.5 C5 15.8 8 19.2 12 21 C16 19.2 19 15.8 19 11.5 L19 6 Z";
+        stroke: Theme.text-secondary;
+        stroke-width: 1.8px;
+        stroke-line-join: round;
+        fill: transparent;
+    }
+}
+
+component ResultItem inherits Rectangle {
+    in property <ResultRow> entry;
+    in property <bool> selected;
+    in property <bool> motion;
+    callback open();
+    callback open-elevated();
+
+    height: Theme.row-height;
+    border-radius: Theme.radius-row;
+    // Keyboard selection is instant; only mouse hover fades.
+    background: selected ? Theme.fill-selected : transparent;
+    accessible-role: list-item;
+    accessible-label: entry.detail == "" ? entry.name : entry.name + ", " + entry.detail;
+    accessible-item-selected: selected;
+    accessible-action-default => { root.open(); }
+
+    hover := Rectangle {
+        border-radius: Theme.radius-row;
+        background: Theme.fill-hover;
+        opacity: touch.has-hover && !root.selected ? 1 : 0;
+        animate opacity { duration: root.motion ? 160ms : 0ms; easing: ease-out; }
+    }
+    touch := TouchArea { clicked => { root.open(); } }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: Theme.icon-size;
+                height: Theme.icon-size;
+                border-radius: 7px;
+                background: Theme.fill-icon;
+                Text {
+                    text: root.entry.initial;
+                    font-family: Theme.font-text;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.text-secondary;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.entry.name;
+                font-family: Theme.font-text;
+                font-size: 15px;
+                font-weight: 600;
+                color: root.selected ? #ffffff : Theme.text-secondary;
+                overflow: elide;
+            }
+            if root.entry.detail != "": Text {
+                text: root.entry.detail;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-muted;
+            }
+        }
+        if root.selected: HorizontalLayout {
+            alignment: end;
+            spacing: 6px;
+            padding-right: root.entry.can-elevate ? 6px : 4px;
+            VerticalLayout {
+                alignment: center;
+                Text {
+                    text: "Open";
+                    font-family: Theme.font-text;
+                    font-size: 12px;
+                    color: Theme.text-muted;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                KeyHint { text: "Enter"; }
+            }
+        }
+        if root.selected && root.entry.can-elevate: VerticalLayout {
+            alignment: center;
+            ShieldButton {
+                label: "Run as administrator (Ctrl+Shift+Enter)";
+                clicked => { root.open-elevated(); }
+            }
+        }
+    }
+}
+
+export component SearchPanel inherits Window {
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    title: "Beeline";
+
+    in property <length> margin: 56px;
+    in property <length> max-panel-height: 379px;
+    // No live backdrop underneath: paint the surface and shadow here instead.
+    in property <bool> solid;
+    // Windows "Animation effects"; when off, every change is instant.
+    in property <bool> motion: true;
+    // Visible state; `lifted` is true only before the first open (the panel rises 4 px).
+    in property <bool> open;
+    in property <bool> lifted: true;
+    in property <length> panel-height: Theme.field-height;
+    in property <[ResultRow]> results;
+    in property <int> selected;
+    // Shown instead of results when nothing matches.
+    in property <string> message;
+    in-out property <string> query <=> input.text;
+
+    callback edited(string);
+    callback move-selection(int);
+    callback activate(int, bool);
+    callback dismiss();
+
+    width: Theme.panel-width + 2 * margin;
+    height: max-panel-height + 2 * margin;
+    forward-focus: input;
+
+    panel := Rectangle {
+        x: root.margin;
+        y: root.margin - (root.lifted ? 4px : 0px);
+        width: Theme.panel-width;
+        height: root.panel-height;
+        opacity: root.open ? 1 : 0;
+        animate opacity, y {
+            duration: !root.motion ? 0ms : root.open ? 300ms : 180ms;
+            easing: root.open ? cubic-bezier(0.2, 0.8, 0.2, 1) : cubic-bezier(0.4, 0, 1, 1);
+        }
+        animate height {
+            duration: root.motion ? 200ms : 0ms;
+            easing: cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+        border-radius: Theme.radius-window;
+        border-width: 1px;
+        border-color: Theme.stroke-edge;
+        background: root.solid ? Theme.surface-solid : transparent;
+        drop-shadow-blur: root.solid ? 50px : 0px;
+        drop-shadow-offset-y: 18px;
+        drop-shadow-color: root.solid ? Theme.shadow : transparent;
+        clip: true;
+
+        VerticalLayout {
+            alignment: start;
+
+            HorizontalLayout {
+                height: Theme.field-height;
+                padding-left: Theme.text-inset;
+                padding-right: 14px;
+                spacing: 14px;
+
+                VerticalLayout {
+                    alignment: center;
+                    Path {
+                        width: 20px;
+                        height: 20px;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        commands: "M17 10.5 A6.5 6.5 0 1 0 4 10.5 A6.5 6.5 0 1 0 17 10.5 Z M15.5 15.5 L20 20";
+                        stroke: Theme.text-faint;
+                        stroke-width: 2px;
+                        stroke-line-cap: round;
+                        fill: transparent;
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    placeholder := Text {
+                        x: 0;
+                        width: parent.width;
+                        visible: input.text == "" && input.preedit-text == "";
+                        text: "Search, calculate or convert";
+                        font-family: Theme.font-display;
+                        font-size: 24px;
+                        color: Theme.text-faint;
+                        vertical-alignment: center;
+                    }
+                    input := TextInput {
+                        x: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        font-family: Theme.font-display;
+                        font-size: 24px;
+                        color: Theme.text-primary;
+                        selection-background-color: #ffffff40;
+                        selection-foreground-color: #ffffff;
+                        vertical-alignment: center;
+                        single-line: true;
+                        accessible-label: "Search";
+                        edited => { root.edited(self.text); }
+                        key-pressed(event) => {
+                            if (event.text == Key.DownArrow) {
+                                root.move-selection(1);
+                                return accept;
+                            }
+                            if (event.text == Key.UpArrow) {
+                                root.move-selection(-1);
+                                return accept;
+                            }
+                            if (event.text == Key.Escape) {
+                                root.dismiss();
+                                return accept;
+                            }
+                            if (event.text == Key.Return) {
+                                root.activate(root.selected, event.modifiers.control && event.modifiers.shift);
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
+                }
+            }
+
+            if root.results.length > 0 || root.message != "": Rectangle {
+                height: 1px;
+                background: Theme.stroke-hairline;
+            }
+
+            if root.results.length > 0: VerticalLayout {
+                padding: Theme.list-inset;
+                spacing: Theme.row-gap;
+                for row[index] in root.results: ResultItem {
+                    entry: row;
+                    selected: index == root.selected;
+                    motion: root.motion;
+                    open => { root.activate(index, false); }
+                    open-elevated => { root.activate(index, true); }
+                }
+            }
+
+            if root.message != "": HorizontalLayout {
+                height: Theme.message-height;
+                padding-left: Theme.text-inset;
+                padding-right: Theme.text-inset;
+                Text {
+                    text: root.message;
+                    font-family: Theme.font-text;
+                    font-size: 14px;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+}

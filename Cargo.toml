@@ -1,0 +1,42 @@
+[workspace]
+resolver = "3"
+members = ["crates/beeline", "crates/beeline-platform"]
+# Throwaway prototypes are standalone crates, not part of the product.
+exclude = ["spikes"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+beeline-platform = { path = "crates/beeline-platform" }
+raw-window-handle = "0.6"
+slint = { version = "1.19.1", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "accessibility",
+    "backend-winit",
+    "renderer-software",
+    "software-renderer-systemfonts",
+    # Vector icons (search, shield) drawn with `Path`.
+    "software-renderer-path",
+    "raw-window-handle-06",
+] }
+slint-build = "1.19.1"
+windows = "0.101.0"
+windows-core = "0.101.0"
+windows-numerics = "0.101.0"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+undocumented_unsafe_blocks = "deny"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

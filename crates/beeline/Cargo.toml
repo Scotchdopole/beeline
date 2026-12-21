@@ -1,0 +1,17 @@
+[package]
+name = "beeline"
+description = "Beeline, a minimalist Windows 11 launcher."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+beeline-platform.workspace = true
+slint.workspace = true
+
+[build-dependencies]
+# Compiles the `.slint` files in `ui/` (design tokens live in their own file).
+slint-build.workspace = true
+
+[lints]
+workspace = true

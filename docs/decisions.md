@@ -62,7 +62,8 @@ margins (−1 margins made DWM draw ghost caption buttons), caption/sysmenu styl
 
 **Consequences.**
 - Corner radius is the native Windows 11 radius (8 px); larger radii would require dropping the DWM backdrop.
-- CPU rendering must be benchmarked for animation smoothness in Phase 2 (small window, expected fine).
+  **Superseded for the panel shape by ADR-006** (24 px radius approved in the Phase 2 design).
+- CPU rendering measured in Phase 2 (search panel, 165 Hz display): ~190 fps with continuous redraw, 150–158 fps during back-to-back height animations, i.e. close to the refresh rate. The software renderer cannot scale or rotate content, so the open/close zoom was dropped.
 - Slint's rendering notifier is unsupported with the software renderer → show latency will be measured another way in Phase 2.
 - Licensing: Slint royalty-free licence (attribution) or GPL-3.0, depending on Beeline's own licence (open decision).
 
@@ -94,3 +95,51 @@ powers. No expression-evaluation crates that execute code; no dynamic evaluation
 
 Network work is two small requests per day at most. `ureq` on a worker thread avoids pulling `tokio` into
 startup time, binary size and complexity. Revisit only if concurrent I/O grows.
+
+---
+
+## ADR-006 — 24 px window radius drawn by Beeline
+
+**Status:** accepted 2026-12-20 (prototype verified: `spikes/rounded-backdrop`)
+
+**Context.** The approved design uses a 24 px window radius. DWM only offers its own fixed radius
+(`DWMWCP_ROUND` ≈ 8 px, `DWMWCP_ROUNDSMALL` ≈ 4 px), and the DWM system backdrop always fills the whole
+window rectangle with that radius. `SetWindowRgn` gives jagged (unantialiased) corners and removes the shadow.
+
+**Decision.** Two windows, both documented APIs:
+- **Backdrop window**: popup, `WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`,
+  `DWMWA_USE_HOSTBACKDROPBRUSH`, DWM rounding and border off. Windows.UI.Composition via
+  `ICompositorDesktopInterop::CreateDesktopWindowTarget`: a sprite with `Compositor.CreateHostBackdropBrush()`
+  (the live blurred desktop, as acrylic uses) plus a `#1E1E22` 60 % tint, both clipped to an antialiased 24 px
+  `CompositionRoundedRectangleGeometry`; a `DropShadow` masked by the same shape (via `CompositionVisualSurface`).
+- **Content window**: the Slint window (transparent background, 24 px border drawn by Slint), *owned* by the
+  backdrop window so Windows always keeps it directly above it. Both windows are larger than the panel by a
+  56 px margin so the shadow fits; the margin is transparent.
+- If transparency effects are off (`UISettings.AdvancedEffectsEnabled`) or composition fails: no backdrop window,
+  Slint paints a solid `#1F1F23` panel with the same 24 px corners.
+
+**Prototype results** (software renderer, LTO release build):
+
+| Check | Result |
+|---|---|
+| Live blur, 24 px antialiased corners, content on top, transparent margin | ✅ (screenshots) |
+| Shadow below the panel | ✅ area 8–28 px below the panel ~25 % darker than without it |
+| Solid fallback (`BEE_SOLID=1`) | ✅ same shape, transparent margin |
+| 10 hide/show cycles of both windows | ✅ still correct afterwards |
+| Composition setup time | 6–7 ms (once, at startup) |
+| Memory after startup | 36.3 MB working set, 8.0 MB private (single-window acrylic: 32 / 7 MB) |
+| Release binary | 9.7 MB |
+
+**Rejected on the way.**
+- Composition visuals on the Slint window itself: drawn *over* the Slint content whether `isTopmost` was true or
+  false (Slint presents through the GDI redirection surface), so text was hidden behind the tint.
+- `LayerVisual` + `DropShadow`: filled the whole window black.
+
+**Consequences / open items.**
+- The two windows must be shown, hidden and moved together (one small module in `beeline-platform`).
+- The open/close animation must fade the composition layer and the Slint content together; to be tuned in the
+  native search window.
+- Clicks on the transparent shadow margin reach Beeline's window, not the app behind; Beeline treats them as
+  "click outside" and closes, which matches the design.
+- Not yet checked with transparency effects actually switched off in Windows Settings (only via `BEE_SOLID`),
+  on a second monitor, or at other display scales.

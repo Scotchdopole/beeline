@@ -20,3 +20,13 @@ Proves Slint + software renderer + native DWM acrylic, and measures memory (ADR-
 cd spikes\acrylic-window
 cargo run --release -- 4 10   # visible 4 s after 10 hide/show cycles
 ```
+
+## rounded-backdrop (Phase 2)
+
+Proves a 24 px rounded, live-blurred panel with shadow: a composition backdrop window under an owned Slint window (ADR-006).
+
+```powershell
+cd spikes\rounded-backdrop
+cargo run --release -- 4 10   # visible 4 s after 10 hide/show cycles
+$env:BEE_SOLID = "1"; cargo run --release -- 4 2   # solid fallback
+```
