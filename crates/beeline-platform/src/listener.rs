@@ -4,7 +4,7 @@
 //! for the hotkey, the tray icon and messages from the hook.
 
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicIsize, Ordering};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -18,9 +18,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, RegisterHotKey, SendInput, UnregisterHotKey, VIRTUAL_KEY, VK_LWIN, VK_RWIN, VK_SPACE,
 };
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_NONE, NIIF_RESPECT_QUIET_TIME, NIM_ADD, NIM_DELETE,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_NONE, NIIF_NOSOUND, NIIF_RESPECT_QUIET_TIME, NIM_ADD, NIM_DELETE,
     NIM_MODIFY, NIM_SETVERSION, NIN_SELECT, NINF_KEY, NOTIFYICON_VERSION_4, NOTIFYICONDATAW,
-    Shell_NotifyIconW,
+    NOTIFY_ICON_INFOTIP_FLAGS, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CallNextHookEx, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
@@ -82,7 +82,11 @@ pub struct Listener {
     window: isize,
     thread: Option<JoinHandle<()>>,
     status: ListenerStatus,
+    alarm: Alarm,
 }
+
+/// Title and text of the next alarm notification, on their way to the listener thread.
+type Alarm = Arc<Mutex<Option<(String, String)>>>;
 
 /// Class name of the hidden window; a second copy of Beeline finds it by this name.
 pub(crate) const CLASS_NAME: PCWSTR = w!("Beeline.Listener");
@@ -97,6 +101,8 @@ const WM_BEELINE_PAUSE: u32 = WM_APP + 5;
 pub(crate) const WM_BEELINE_QUIT: u32 = WM_APP + 6;
 /// Show the update notification.
 const WM_BEELINE_UPDATE: u32 = WM_APP + 7;
+/// Show the notification waiting in `Alarm`.
+const WM_BEELINE_ALARM: u32 = WM_APP + 8;
 /// A click on the notification balloon (Shell_NotifyIcon, version 4).
 const NIN_BALLOONUSERCLICK: u32 = WM_USER + 5;
 
@@ -132,12 +138,14 @@ impl Listener {
         on_trigger: impl Fn(Trigger) + Send + 'static,
     ) -> Result<Self, PlatformError> {
         let (ready, started) = mpsc::channel();
+        let alarm = Alarm::default();
+        let waiting = Arc::clone(&alarm);
         let thread = std::thread::Builder::new()
             .name("beeline-listener".into())
-            .spawn(move || run(text, paused, Box::new(on_trigger), &ready))
+            .spawn(move || run(text, paused, Box::new(on_trigger), waiting, &ready))
             .map_err(|_| PlatformError::Thread)?;
         match started.recv() {
-            Ok(Some((window, status))) => Ok(Self { window, thread: Some(thread), status }),
+            Ok(Some((window, status))) => Ok(Self { window, thread: Some(thread), status, alarm }),
             _ => {
                 let _ = thread.join();
                 Err(PlatformError::Thread)
@@ -154,6 +162,17 @@ impl Listener {
         // SAFETY: posts to the listener's own window; if it is already gone the call just fails.
         unsafe {
             let _ = PostMessageW(Some(HWND(self.window as *mut _)), WM_BEELINE_UPDATE, WPARAM(0), LPARAM(0));
+        }
+    }
+
+    /// Shows the tray notification of a finished timer. The caller plays the sound.
+    pub fn notify_alarm(&self, title: &str, body: &str) {
+        if let Ok(mut alarm) = self.alarm.lock() {
+            *alarm = Some((title.to_owned(), body.to_owned()));
+        }
+        // SAFETY: posts to the listener's own window; if it is already gone the call just fails.
+        unsafe {
+            let _ = PostMessageW(Some(HWND(self.window as *mut _)), WM_BEELINE_ALARM, WPARAM(0), LPARAM(0));
         }
     }
 
@@ -213,12 +232,13 @@ struct State {
     icon: Option<HICON>,
     /// The balloon showing is the update notice (its click opens settings).
     update_notice: bool,
+    alarm: Alarm,
     taskbar_created: u32,
 }
 
 type Ready = mpsc::Sender<Option<(isize, ListenerStatus)>>;
 
-fn run(text: TrayText, paused: bool, on_trigger: Box<dyn Fn(Trigger) + Send>, ready: &Ready) {
+fn run(text: TrayText, paused: bool, on_trigger: Box<dyn Fn(Trigger) + Send>, alarm: Alarm, ready: &Ready) {
     let Some(window) = create_window() else {
         let _ = ready.send(None);
         return;
@@ -227,7 +247,7 @@ fn run(text: TrayText, paused: bool, on_trigger: Box<dyn Fn(Trigger) + Send>, re
     // SAFETY: registering a well-known shell message name.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     let hook = if paused { None } else { install_hook() };
-    let state = Box::new(State { on_trigger, text, hook, paused, icon: tray_icon(), update_notice: false, taskbar_created });
+    let state = Box::new(State { on_trigger, text, hook, paused, icon: tray_icon(), update_notice: false, alarm, taskbar_created });
     let winkey = paused || state.hook.is_some();
     // SAFETY: the hotkey is registered for our own window and unregistered on WM_DESTROY.
     let hotkey = unsafe { RegisterHotKey(Some(window), HOTKEY_ID, MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32) }.is_ok();
@@ -416,6 +436,14 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, wparam: WPARAM
             state.update_notice = true;
             notify(window, state.text.update_available);
         }
+        WM_BEELINE_ALARM => {
+            let alarm = state.alarm.lock().ok().and_then(|mut alarm| alarm.take());
+            if let Some((title, body)) = alarm {
+                state.update_notice = false;
+                // Asked for by the user, so not held back like Beeline's own notices.
+                show_notification(window, (&title, &body), NIIF_NONE | NIIF_NOSOUND);
+            }
+        }
         WM_BEELINE_STOP => {
             // SAFETY: destroying our own window on its own thread.
             unsafe {
@@ -529,10 +557,14 @@ fn add_tray_icon(window: HWND, state: &State) -> bool {
 }
 
 /// A quiet tray notification (respects Do not disturb).
-fn notify(window: HWND, (title, body): (&str, &str)) {
+fn notify(window: HWND, text: (&str, &str)) {
+    show_notification(window, text, NIIF_NONE | NIIF_RESPECT_QUIET_TIME);
+}
+
+fn show_notification(window: HWND, (title, body): (&str, &str), flags: NOTIFY_ICON_INFOTIP_FLAGS) {
     let mut data = tray_data(window);
     data.uFlags = NIF_INFO;
-    data.dwInfoFlags = NIIF_NONE | NIIF_RESPECT_QUIET_TIME;
+    data.dwInfoFlags = flags;
     copy_text(&mut data.szInfoTitle, title);
     copy_text(&mut data.szInfo, body);
     // SAFETY: a fully initialised NOTIFYICONDATAW for our existing tray icon.

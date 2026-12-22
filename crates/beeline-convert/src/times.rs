@@ -322,7 +322,7 @@ pub fn convert(query: &str, clock: &Clock) -> Option<Conversion> {
         1.. => "next day",
         _ => "previous day",
     };
-    let (source, result) = (clock.write(source), clock.write(result));
+    let (source, result) = (time_text(source, clock.twelve_hour), time_text(result, clock.twelve_hour));
     let here_or = |place: &Place| if place.zone == Zone::Here { "here".to_owned() } else { place.name.clone() };
     let comma = if day.is_empty() { "" } else { ", " };
     Some(Conversion {
@@ -338,16 +338,15 @@ pub fn convert(query: &str, clock: &Clock) -> Option<Conversion> {
     })
 }
 
-impl Clock<'_> {
-    fn write(&self, local: i64) -> String {
-        let time = local.rem_euclid(DAY);
-        let (hours, minutes) = (time / 60, time % 60);
-        if self.twelve_hour {
-            let half = if hours < 12 { "AM" } else { "PM" };
-            format!("{}:{minutes:02} {half}", (hours + 11) % 12 + 1)
-        } else {
-            format!("{hours}:{minutes:02}")
-        }
+/// The time of day of a local moment (in minutes): `15:00` or `3:00 PM`.
+pub fn time_text(local: i64, twelve_hour: bool) -> String {
+    let time = local.rem_euclid(DAY);
+    let (hours, minutes) = (time / 60, time % 60);
+    if twelve_hour {
+        let half = if hours < 12 { "AM" } else { "PM" };
+        format!("{}:{minutes:02} {half}", (hours + 11) % 12 + 1)
+    } else {
+        format!("{hours}:{minutes:02}")
     }
 }
 

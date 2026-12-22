@@ -6,7 +6,7 @@ mod numerals;
 mod times;
 mod units;
 
-pub use times::{Clock, zone_keys};
+pub use times::{Clock, time_text, zone_keys};
 
 use beeline_calc::NumberFormat;
 

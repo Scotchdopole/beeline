@@ -1,6 +1,6 @@
 //! Every word Beeline shows, in one place (English only).
 
-use beeline_platform::TrayText;
+use beeline_platform::{PowerAction, TrayText};
 
 pub const TRAY: TrayText = TrayText {
     tooltip: "Beeline",
@@ -58,6 +58,65 @@ pub const RATES_LOADING: &str = "Loading rates";
 /// No rates saved yet and no connection.
 pub const RATES_UNAVAILABLE: &str = "Exchange rates aren\u{2019}t available yet";
 pub const RATES_UNAVAILABLE_DETAIL: &str = "Connect to the internet and Beeline loads them automatically.";
+
+/// Second line of "Shut down" and "Restart".
+pub const POWER_DETAIL: &str = "Power";
+/// What Enter does with the selected result.
+pub const OPEN: &str = "Open";
+pub const CONTINUE: &str = "Continue";
+pub const CONFIRM: &str = "Confirm";
+
+pub const START: &str = "Start";
+pub const CANCEL: &str = "Cancel";
+
+/// Under the field for "timer" without a length.
+pub const TIMER_HINT: &str = "Type how long, for example timer 10m, 30s or 1h 30m";
+pub const TIMER_TOO_LONG: &str = "Timers can run for up to 99 hours";
+/// Notification when a timer ends.
+pub const TIMER_FINISHED: &str = "Time\u{2019}s up";
+
+pub fn timer_ended(seconds: u64) -> String {
+    format!("Your timer for {} has ended.", length(seconds))
+}
+
+pub fn timer_name(seconds: u64) -> String {
+    format!("Timer for {}", length(seconds))
+}
+
+pub fn timer_ends(time: &str) -> String {
+    format!("Ends at {time}")
+}
+
+pub fn timer_left(countdown: &str) -> String {
+    format!("{countdown} left")
+}
+
+/// `1 hour 30 minutes`.
+fn length(seconds: u64) -> String {
+    [(seconds / 3600, "hour"), (seconds / 60 % 60, "minute"), (seconds % 60, "second")]
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, unit)| format!("{count} {unit}{}", if count == 1 { "" } else { "s" }))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Asks for the second Enter: title and explanation.
+pub fn power_question(action: PowerAction) -> (&'static str, &'static str) {
+    let title = match action {
+        PowerAction::ShutDown => "Press Enter again to shut down",
+        PowerAction::Restart => "Press Enter again to restart",
+    };
+    (title, "Save your work first. Esc cancels.")
+}
+
+pub fn power_failed(action: PowerAction) -> &'static str {
+    match action {
+        PowerAction::ShutDown => "Couldn\u{2019}t shut down",
+        PowerAction::Restart => "Couldn\u{2019}t restart",
+    }
+}
+pub const POWER_FAILED_DETAIL: &str = "Windows refused. Try the power button in the Start menu.";
 
 /// Second line of the "Beeline settings" result.
 pub const BEELINE_DETAIL: &str = "Beeline";

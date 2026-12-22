@@ -346,3 +346,19 @@ Windows. It is GPL-3.0, so only the approach was looked at; no code was taken.
   in Node 26 for January and July 2026: no differences.
 - **Abbreviations with S or D are fixed offsets** (`EST` is UTC−5 in summer too). The row shows the offset used.
 - **Ambiguities:** `mb` means megabytes, as people type it; `IST` is India, `CST` US Central; `ton` the metric one.
+
+---
+
+## ADR-012 — Shutting down, restarting and timers
+
+**Status:** accepted (2026-12-22, requested by the owner)
+
+- **`InitiateShutdownW`** with `SHUTDOWN_POWEROFF | SHUTDOWN_HYBRID` (as the Start menu, with fast startup if it is on) or
+  `SHUTDOWN_RESTART`, without a force flag. `ExitWindowsEx` was dropped: its documentation doesn't cover power-off
+  together with a hybrid shutdown. Turning on the shutdown privilege is tested; the call itself was **not carried out**
+  in tests. Debug builds only log it.
+- **Second Enter:** key repeats are ignored for Enter everywhere. Checked in the panel with Enter held for 1.2 s.
+- **Timers** count with `Instant`, which goes on while the PC sleeps, and look at least every 30 s, because Windows' waits
+  don't. A sleeping PC isn't woken: the timer rings within 30 s after it wakes. (Sleep not tested.)
+- **Sound:** the sound event `Notification.Looping.Alarm` through `PlaySoundW`, on its own thread, so the user's choice
+  in Windows applies. The notification itself is silent to avoid two sounds.

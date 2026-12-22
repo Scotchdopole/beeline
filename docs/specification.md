@@ -33,7 +33,10 @@ A small application that works exceptionally well beats a large unfinished one.
 1. **Installed applications** — the same set the Start menu shows (`shell:AppsFolder`: Win32 shortcuts + Store/MSIX apps) without its links to websites (`http`/`https`) and help or document files (such as `.chm`, `.pdf`, `.txt`); game links such as `steam://` stay. Cached on disk and refreshed when Start Menu folders or packages change.
 2. **Windows Settings pages** — a curated built-in list of `ms-settings:` URIs with names and keywords (Windows has no supported API to enumerate them).
 
-Not in v1: files, folders, web search, system commands.
+3. **Shut down and Restart** (also found as "power off", "reboot" …).
+4. **Timers** (`timer 10m`), see below.
+
+Not in v1: files, folders, web search, other system commands.
 
 **Ranking:** forgiving fuzzy matching (prefix, word-start, acronym, subsequence, small typos) blended with **local launch history** (frequency + recency, stored only on this PC, clearable).
 
@@ -43,6 +46,20 @@ Not in v1: files, folders, web search, system commands.
 - **Run as administrator:** Ctrl+Shift+Enter, or a shield action on the selected result. Uses `ShellExecuteEx` with the `runas` verb; Windows always shows its UAC prompt. Offered exactly when Windows itself offers it in the app's context menu (most Store apps can't be elevated; Windows Terminal can). See ADR-007.
 - Beeline itself never runs elevated and never bypasses UAC.
 - UAC cancellation is a silent no-op; launch failures show a short, human-readable message (no stack traces).
+
+### Shut down and restart
+
+- The first Enter (or click) shows "Press Enter again to shut down" under the result; a second one carries it out. Typing, Esc or closing the panel takes it back.
+- Holding Enter down counts as one press, and a second click within half a second is ignored (double-click).
+- Never forced: Windows asks apps to close, and one with unsaved work can hold it up. While someone else is signed in Windows refuses, and Beeline says so.
+- Not recorded in the launch history, so it never climbs to the top by itself.
+
+### Timers
+
+- `timer 10m`, `timer 30s`, `timer 10h`, `timer 1h 30m`, up to 99 hours. The row shows when it ends; Enter starts it and closes the panel.
+- `timer` lists the running ones with the time left; Enter cancels the selected one.
+- At the end: a tray notification and the alarm sound set in Windows, once.
+- Kept while Beeline runs, not written to disk: quitting Beeline or restarting the PC ends them.
 
 ## 5. Calculator
 

@@ -1,7 +1,7 @@
-//! What can be searched: the installed apps, the built-in Settings pages and
-//! Beeline's own settings.
+//! What can be searched: the installed apps, the built-in Settings pages, Beeline's
+//! own settings, and shutting down or restarting the PC.
 
-use beeline_platform::SETTINGS_APP_ID;
+use beeline_platform::{PowerAction, SETTINGS_APP_ID};
 use beeline_search::settings_pages::SETTINGS_PAGES;
 use beeline_search::{Index, Item, Kind};
 
@@ -16,6 +16,8 @@ pub enum Target {
     Settings { uri: &'static str, glyph: char },
     /// Beeline's own settings view.
     BeelineSettings,
+    /// Shuts down or restarts the PC, after a second Enter.
+    Power(PowerAction),
 }
 
 impl Target {
@@ -27,10 +29,21 @@ impl Target {
     pub fn icon_id(&self) -> &str {
         match self {
             Self::App { id, .. } => id,
-            Self::Settings { .. } | Self::BeelineSettings => SETTINGS_APP_ID,
+            Self::Settings { .. } | Self::BeelineSettings | Self::Power(_) => SETTINGS_APP_ID,
         }
     }
 }
+
+/// Named as in the Start menu, with other words people use.
+const POWER: &[(&str, &str, &[&str], PowerAction)] = &[
+    (
+        "power:shutdown",
+        "Shut down",
+        &["shutdown pc", "shut down pc", "power off", "turn off pc", "turn off computer", "switch off"],
+        PowerAction::ShutDown,
+    ),
+    ("power:restart", "Restart", &["restart pc", "restart computer", "reboot pc", "reboot computer"], PowerAction::Restart),
+];
 
 pub struct Catalog {
     pub index: Index,
@@ -65,6 +78,15 @@ impl Catalog {
             kind: Kind::Setting,
         });
         targets.push(Target::BeelineSettings);
+        for (id, name, keywords, action) in POWER {
+            items.push(Item {
+                id: (*id).into(),
+                name: (*name).into(),
+                keywords: keywords.iter().map(|k| (*k).to_owned()).collect(),
+                kind: Kind::Setting,
+            });
+            targets.push(Target::Power(*action));
+        }
         Self { index: Index::new(items), targets }
     }
 
@@ -87,7 +109,7 @@ mod tests {
             can_elevate: true,
         }];
         let catalog = Catalog::new(&apps);
-        assert_eq!(catalog.index.len(), 1 + SETTINGS_PAGES.len() + 1);
+        assert_eq!(catalog.index.len(), 1 + SETTINGS_PAGES.len() + 1 + POWER.len());
         assert_eq!(catalog.targets.len(), catalog.index.len());
         let found = catalog.index.search("term", &beeline_search::History::default(), 0, 6);
         assert_eq!(found.first().map(|&i| catalog.targets[i].can_elevate()), Some(true));
@@ -95,6 +117,16 @@ mod tests {
         assert!(display.is_some_and(|i| catalog.targets[i].icon_id() == SETTINGS_APP_ID));
         let own = catalog.index.search("beeline set", &beeline_search::History::default(), 0, 6);
         assert_eq!(own.first().map(|&i| &catalog.targets[i]), Some(&Target::BeelineSettings));
+        let first = |query: &str| {
+            let found = catalog.index.search(query, &beeline_search::History::default(), 0, 6);
+            found.first().map(|&i| catalog.targets[i].clone())
+        };
+        for query in ["shutdown", "shut down", "shutdown pc", "power off"] {
+            assert_eq!(first(query), Some(Target::Power(PowerAction::ShutDown)), "{query}");
+        }
+        for query in ["restart", "reboot", "reboot pc", "restart pc"] {
+            assert_eq!(first(query), Some(Target::Power(PowerAction::Restart)), "{query}");
+        }
         let apps = catalog.index.search("apps", &beeline_search::History::default(), 0, 6);
         let installed = catalog.position("settings:ms-settings:appsfeatures");
         assert!(installed.is_some_and(|i| apps.contains(&i)));

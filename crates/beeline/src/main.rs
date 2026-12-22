@@ -5,7 +5,8 @@
 //! which finds installed apps and Settings pages and opens them, normally or as
 //! administrator, answers calculations (with a calculator view) and converts
 //! currencies with the European Central Bank's daily rates, units of measurement,
-//! time zones and number systems. A settings view
+//! time zones and number systems. It also runs timers, and shuts down or restarts
+//! the PC after a second Enter. A settings view
 //! (tray menu > Settings) switches the Windows key, Start with Windows and the
 //! home currency; `config.toml` keeps them. Events go to a small log file.
 //!
@@ -26,9 +27,11 @@ mod data;
 mod indexer;
 mod layout;
 mod logfile;
+mod power;
 mod rates;
 mod settings;
 mod text;
+mod timers;
 mod uninstall;
 mod updates;
 
@@ -40,7 +43,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use beeline_calc::NumberFormat;
 use beeline_platform::{
-    ComApartment, LaunchError, Listener, Motion, PanelGeometry, PanelHost, SingleInstance, SystemPreferences,
+    ComApartment, LaunchError, Listener, Motion, PanelGeometry, PanelHost, PowerAction, SingleInstance, SystemPreferences,
     TimeZones, Trigger, ms_since_trigger, number_separators, open_app, open_settings, show_running_instance,
     system_preferences, twelve_hour_clock,
 };
@@ -52,7 +55,9 @@ use catalog::{Catalog, Target};
 use config::{Config, ConfigWriter};
 use currency::{ConversionView, CurrencyState};
 use indexer::{Indexer, Update};
+use power::Confirming;
 use rates::RatesService;
+use timers::Timers;
 use updates::UpdateService;
 
 /// Code generated from `ui/*.slint`; it is not held to this crate's lints.
@@ -164,6 +169,8 @@ fn run() -> Result<(), slint::PlatformError> {
         icons: RefCell::new(HashMap::new()),
         history: RefCell::new(History::default()),
         results: RefCell::new(Vec::new()),
+        confirming: Cell::new(None),
+        timers: RefCell::new(Timers::default()),
         calc: RefCell::new(Calculator::default()),
         currency: RefCell::new(CurrencyState::default()),
         config: RefCell::new(config.clone()),
@@ -180,7 +187,7 @@ fn run() -> Result<(), slint::PlatformError> {
     ui.on_edited(|text: SharedString| with_app(|app| app.update(&text)));
     ui.on_move_selection(|delta| with_app(|app| app.move_selection(delta)));
     ui.on_activate(|index, elevated| with_app(|app| app.activate(index, elevated)));
-    ui.on_dismiss(|| with_app(|app| app.close()));
+    ui.on_dismiss(|| with_app(|app| app.dismiss()));
     ui.on_open_calculator(|| with_app(|app| app.open_calculator()));
     ui.on_swap(|| with_app(|app| app.swap_conversion()));
     ui.on_settings_back(|| with_app(|app| app.settings_back()));
@@ -234,6 +241,9 @@ struct App {
     history: RefCell<History>,
     /// Catalog positions of the rows shown.
     results: RefCell<Vec<usize>>,
+    /// "Shut down" or "Restart" waits for the second Enter.
+    confirming: Cell<Option<Confirming>>,
+    timers: RefCell<Timers>,
     calc: RefCell<Calculator>,
     currency: RefCell<CurrencyState>,
     /// The settings (`config.toml`).
@@ -404,6 +414,8 @@ impl App {
         ui.set_height_duration(0);
         ui.set_panel_height(GEOMETRY.min_height);
         self.results.borrow_mut().clear();
+        self.confirming.set(None);
+        self.reset_timer_rows();
         self.reset_conversion(&ui);
         self.refresh_time_zones();
         if let Some(rates) = self.rates.borrow().as_ref() {
@@ -478,6 +490,8 @@ impl App {
             self.reset_calculator(&ui);
             ui.set_height_duration(0);
             self.reset_conversion(&ui);
+            self.confirming.set(None);
+            self.reset_timer_rows();
             ui.set_panel_height(GEOMETRY.min_height);
             ui.set_results(ModelRc::default());
         }
@@ -508,6 +522,7 @@ impl App {
             Update::Apps(apps) => {
                 *self.catalog.borrow_mut() = Catalog::new(&apps);
                 self.log(&format!("{} apps", apps.len()));
+                self.relocate_power();
                 if self.state.get() == State::Open
                     && !self.calc.borrow().open
                     && let Some(ui) = self.ui.upgrade()
@@ -540,6 +555,8 @@ impl App {
             Target::Settings { glyph, .. } => SharedString::from(glyph.to_string()),
             // The gear of the Settings app.
             Target::BeelineSettings => SharedString::from("\u{E713}"),
+            Target::Power(PowerAction::ShutDown) => SharedString::from("\u{E7E8}"),
+            Target::Power(PowerAction::Restart) => SharedString::from("\u{E777}"),
             Target::App { .. } => SharedString::new(),
         };
         let icon = if glyph.is_empty() { self.icons.borrow().get(target.icon_id()).cloned() } else { None };
@@ -548,6 +565,7 @@ impl App {
             detail: match target {
                 Target::Settings { .. } => text::SETTINGS_DETAIL.into(),
                 Target::BeelineSettings => text::BEELINE_DETAIL.into(),
+                Target::Power(_) => text::POWER_DETAIL.into(),
                 Target::App { .. } => SharedString::new(),
             },
             has_icon: icon.is_some(),
@@ -555,6 +573,11 @@ impl App {
             initial: item.name.chars().next().map(String::from).unwrap_or_default().into(),
             glyph,
             can_elevate: target.can_elevate(),
+            action: match target {
+                Target::Power(_) if self.confirming.get().is_some() => text::CONFIRM.into(),
+                Target::Power(_) => text::CONTINUE.into(),
+                _ => text::OPEN.into(),
+            },
         })
     }
 
@@ -611,8 +634,10 @@ impl App {
     /// apps and Settings pages.
     fn update_with(&self, query: &str, duration_ms: u32, exit: bool) {
         let Some(ui) = self.ui.upgrade() else { return };
+        self.confirming.set(None);
         if let Some(view) = self.answer_conversion(&ui, query) {
             // A conversion replaces the calculator's answer and the results.
+            self.reset_timer_rows();
             self.calc.borrow_mut().answer = None;
             ui.set_hint(SharedString::new());
             self.results.borrow_mut().clear();
@@ -636,6 +661,9 @@ impl App {
             return;
         }
         ui.set_notice_offline(false);
+        if self.answer_timer(&ui, query, duration_ms, exit) {
+            return;
+        }
         if self.answer_query(&ui, query) {
             self.results.borrow_mut().clear();
             ui.set_results(ModelRc::default());
@@ -664,13 +692,20 @@ impl App {
 
     fn move_selection(&self, delta: i32) {
         let Some(ui) = self.ui.upgrade() else { return };
-        let count = self.results.borrow().len() as i32;
+        let count = self.results.borrow().len().max(self.timer_row_count()) as i32;
         if count > 0 {
             ui.set_selected((ui.get_selected() + delta).rem_euclid(count));
         }
     }
 
     fn activate(self: &Rc<Self>, index: i32, elevated: bool) {
+        if let Some(confirming) = self.confirming.get() {
+            self.confirm_power(confirming);
+            return;
+        }
+        if self.activate_timer(index) {
+            return;
+        }
         // Enter on a calculation or a conversion copies the result.
         if self.copy_answer() || self.copy_conversion() {
             return;
@@ -686,6 +721,11 @@ impl App {
             };
             (item.id.clone(), item.name.clone(), target.clone())
         };
+        // Not recorded in the history: it should never climb to the top by itself.
+        if let Target::Power(action) = target {
+            self.ask_power(action, position);
+            return;
+        }
         let elevated = elevated && target.can_elevate();
         let query = ui.get_query().to_string();
 
@@ -711,7 +751,7 @@ impl App {
                 Ok(com) => match &target {
                     Target::App { id, .. } => open_app(&com, id, elevated),
                     Target::Settings { uri, .. } => open_settings(&com, uri),
-                    Target::BeelineSettings => Ok(()),
+                    Target::BeelineSettings | Target::Power(_) => Ok(()),
                 },
                 Err(_) => Err(LaunchError::Failed),
             };

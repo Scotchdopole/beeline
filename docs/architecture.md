@@ -62,6 +62,7 @@ Known risk to verify in Phase 3: Windows foreground-lock rules may block `SetFor
 ```
 input ─┬─ unit / time zone / number system parser ─► conversion
        ├─ currency parser ─► conversion (rates in memory) or loading / no-rates state
+       ├─ timer parser ────► start row, running timers or a hint
        ├─ calc parser ─────► calculation result (+ calculator button)
        └─ search index ────► ranked apps + settings pages
 ```

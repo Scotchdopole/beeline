@@ -29,6 +29,8 @@ features = [
     "Win32_Graphics_Gdi",
     # HTTPS download of the exchange rates (WinHTTP, part of Windows).
     "Win32_Networking_WinHttp",
+    # The alarm sound of a timer.
+    "Win32_Media_Audio",
     "Win32_Security",
     "Win32_Storage_EnhancedStorage",
     "Win32_Storage_FileSystem",
@@ -38,6 +40,9 @@ features = [
     "Win32_System_Memory",
     "Win32_System_Performance",
     "Win32_System_Registry",
+    # Shut down and restart.
+    "Win32_System_Shutdown",
+    "Win32_System_SystemServices",
     "Win32_System_Threading",
     # Time zone offsets for conversions.
     "Win32_System_Time",
