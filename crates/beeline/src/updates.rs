@@ -1,4 +1,4 @@
-//! The update notice: at most once a day, Beeline asks GitHub for the latest
+//! The update notice: once a day, and when the setting is turned on, Beeline asks GitHub for the latest
 //! release of its repository and, if it is newer, says so (tray notice, settings
 //! footer). It never downloads or installs anything itself.
 
@@ -9,7 +9,7 @@ use beeline_platform::https_get;
 use serde::{Deserialize, Serialize};
 
 use crate::data::{data_dir, write_replacing};
-use crate::now;
+use crate::{logfile, now};
 
 const HOST: &str = "api.github.com";
 /// The answer for one release is a few KB (more with long notes).
@@ -92,8 +92,15 @@ pub struct UpdateFound {
     pub notify: bool,
 }
 
+struct Job {
+    /// The "Check for updates" setting.
+    enabled: bool,
+    /// Ask GitHub now, even if the last answer is less than a day old.
+    at_once: bool,
+}
+
 pub struct UpdateService {
-    jobs: mpsc::Sender<bool>,
+    jobs: mpsc::Sender<Job>,
 }
 
 impl UpdateService {
@@ -108,13 +115,18 @@ impl UpdateService {
         Some(Self { jobs })
     }
 
-    /// On panel open: checks if a day has passed. Also carries a setting change.
+    /// On panel open: checks if a day has passed.
     pub fn check(&self, enabled: bool) {
-        let _ = self.jobs.send(enabled);
+        let _ = self.jobs.send(Job { enabled, at_once: false });
+    }
+
+    /// The setting changed: turned on, it checks at once.
+    pub fn switch(&self, enabled: bool) {
+        let _ = self.jobs.send(Job { enabled, at_once: enabled });
     }
 }
 
-fn run(repository: &str, mut enabled: bool, deliver: &dyn Fn(UpdateFound), queue: &mpsc::Receiver<bool>) {
+fn run(repository: &str, mut enabled: bool, deliver: &dyn Fn(UpdateFound), queue: &mpsc::Receiver<Job>) {
     let mut checked = load();
     let current = env!("CARGO_PKG_VERSION");
     // A version saved earlier that this copy already is (or passed) isn't news.
@@ -122,23 +134,28 @@ fn run(repository: &str, mut enabled: bool, deliver: &dyn Fn(UpdateFound), queue
         checked.newer = None;
     }
     let mut last_failure: Option<Instant> = None;
+    let mut at_once = false;
     let path = format!("/repos/{repository}/releases/latest");
     loop {
         let due = now().saturating_sub(checked.at) >= DAY && last_failure.is_none_or(|at| at.elapsed() >= RETRY_AFTER);
-        if enabled && due {
+        if enabled && (due || at_once) {
             match https_get(HOST, &path, MAX_BYTES, TIMEOUT_MS) {
                 Ok(json) => {
                     checked.at = now();
                     checked.newer = newer_release(&json, current);
                     last_failure = None;
                     save(&checked);
+                    logfile::log("asked GitHub for the newest version");
                 }
                 // No release yet (404) counts as checked; anything else is tried again later.
                 Err(beeline_platform::HttpError::Status(404)) => {
                     checked.at = now();
                     save(&checked);
                 }
-                Err(_) => last_failure = Some(Instant::now()),
+                Err(_) => {
+                    last_failure = Some(Instant::now());
+                    logfile::log("GitHub couldn't be asked for the newest version");
+                }
             }
         }
         if enabled && let Some(version) = checked.newer.clone() {
@@ -150,11 +167,12 @@ fn run(repository: &str, mut enabled: bool, deliver: &dyn Fn(UpdateFound), queue
             deliver(UpdateFound { version, notify });
         }
         match queue.recv() {
-            Ok(setting) => enabled = setting,
+            Ok(job) => (enabled, at_once) = (job.enabled, job.at_once),
             Err(_) => return,
         }
-        while let Ok(setting) = queue.try_recv() {
-            enabled = setting;
+        while let Ok(job) = queue.try_recv() {
+            enabled = job.enabled;
+            at_once |= job.at_once;
         }
     }
 }

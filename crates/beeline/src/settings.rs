@@ -140,7 +140,7 @@ impl App {
         self.config.borrow_mut().check_updates = on;
         self.config_writer.save(self.config.borrow().clone());
         if let Some(updates) = self.updates.borrow().as_ref() {
-            updates.check(on);
+            updates.switch(on);
         }
         if let Some(ui) = self.ui.upgrade() {
             ui.set_updates_on(on);
