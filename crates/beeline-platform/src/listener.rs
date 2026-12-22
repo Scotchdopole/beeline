@@ -15,7 +15,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, MOD_ALT, MOD_NOREPEAT,
-    RegisterHotKey, SendInput, UnregisterHotKey, VIRTUAL_KEY, VK_LWIN, VK_RWIN, VK_SPACE,
+    GetAsyncKeyState, RegisterHotKey, SendInput, UnregisterHotKey, VIRTUAL_KEY, VK_LWIN, VK_RWIN, VK_SPACE,
 };
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_NONE, NIIF_RESPECT_QUIET_TIME, NIM_ADD, NIM_DELETE,
@@ -327,6 +327,14 @@ fn key_input(vk: u16, up: bool) -> INPUT {
     }
 }
 
+/// Whether a Windows key is held according to Windows, which hasn't applied the event
+/// being handled in the hook yet.
+fn winkey_held() -> bool {
+    // SAFETY: plain key state queries (no allocation or I/O, fine in the hook); a
+    // negative value means the key is down.
+    unsafe { GetAsyncKeyState(i32::from(VK_LWIN.0)) < 0 || GetAsyncKeyState(i32::from(VK_RWIN.0)) < 0 }
+}
+
 /// "Suppress and replay" (ADR-001): Win key-down always passes, so every Win+
 /// shortcut works. On a lone Win key-up the real key-up is swallowed and
 /// [mask down, mask up, Win up] injected in one batch, so the shell sees
@@ -341,8 +349,10 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
             let down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
             if vk == VK_LWIN.0 || vk == VK_RWIN.0 {
                 if down {
-                    // Auto-repeat sends more key-downs; only the first starts a press.
-                    if !WIN_DOWN.swap(true, Ordering::Relaxed) {
+                    // Auto-repeat sends more key-downs; only the first starts a press. Windows is
+                    // asked too: the hook misses releases on the lock screen (Win+L) and over
+                    // elevated windows, and WIN_DOWN alone would then spoil the next tap.
+                    if !WIN_DOWN.swap(true, Ordering::Relaxed) || !winkey_held() {
                         OTHER_KEY.store(false, Ordering::Relaxed);
                     }
                 } else if WIN_DOWN.swap(false, Ordering::Relaxed) && !OTHER_KEY.load(Ordering::Relaxed) {

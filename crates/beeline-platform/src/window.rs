@@ -15,7 +15,7 @@ use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindow
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, STYLESTRUCT, SW_HIDE, SW_SHOW,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW,
-    GetMessageExtraInfo, SetWindowPos, ShowWindow, WA_INACTIVE, WM_ACTIVATE, WM_KEYDOWN, WM_KEYUP, WM_STYLECHANGING,
+    GetMessageExtraInfo, SetWindowPos, ShowWindow, WA_INACTIVE, WM_ACTIVATE, WM_KEYDOWN, WM_KEYUP, WM_NCACTIVATE, WM_STYLECHANGING,
     WM_SYSKEYDOWN, WM_SYSKEYUP, WS_BORDER, WS_CAPTION, WS_EX_APPWINDOW,
     WS_EX_TOOLWINDOW, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
 };
@@ -128,6 +128,7 @@ pub(crate) fn activate(hwnd: HWND) -> bool {
 
 /// Subclass of the content window: keeps its styles (winit rewrites the whole style
 /// set, caption and taskbar flag included, whenever Slint updates a window property),
+/// stops Windows from painting a title bar on it when the focus changes,
 /// calls a closure when the window is deactivated (e.g. a click outside it), and
 /// another when the Windows key is tapped while the window has the keyboard.
 ///
@@ -236,6 +237,9 @@ unsafe extern "system" fn subclass_proc(
         handlers.win_down.set(false);
         (handlers.on_deactivate)();
     }
+    // Gaining or losing focus, Windows repaints the window's frame, for this window (it has a
+    // region) as an old-style light title bar along the top. -1 tells it not to.
+    let lparam = if msg == WM_NCACTIVATE { LPARAM(-1) } else { lparam };
     // SAFETY: forwards every message to the original window procedure.
     unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
 }

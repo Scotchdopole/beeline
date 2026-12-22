@@ -304,3 +304,24 @@ window rectangle with that radius. `SetWindowRgn` gives jagged (unantialiased) c
 - **Correction to the earlier checks**: tests started from the Claude desktop app see a private copy of new per-user
   registry entries and AppData folders. The Start with Windows check (ADR-008) ran that way, so the switch still
   needs a check in a Beeline started normally.
+
+---
+
+## ADR-010 — White line on a click outside, and a missed Windows key release
+
+**Status:** accepted (2026-12-22). Both compared with how [Vicinae](https://github.com/vicinaehq/vicinae) works on
+Windows. It is GPL-3.0, so only the approach was looked at; no code was taken.
+
+- **White line when closing by a click outside.** When the content window gains or loses focus, Windows sends
+  `WM_NCACTIVATE` and repaints the window's frame: on losing focus, a whole old-style light title bar along the top,
+  although the window has no caption (probably because of the window region from Phase 6). Closing with Esc or the
+  Windows key wasn't affected, as the panel has faded before the focus changes. The window now passes `lParam = -1`
+  with that message, the documented way to skip the repaint; Vicinae does the same.
+  Measured in frame captures, moving the focus to another window: the line showed in 6 of 6 closes before, 0 of 8 after.
+- **Start menu instead of Beeline after a missed release.** The keyboard hook doesn't see keys on the lock screen or
+  over elevated windows. After Win+L it could still believe the Windows key was down with another key, so the next
+  tap opened the Start menu (until the watchdog reinstalled the hook, at most 30 s). A press now also asks Windows
+  (`GetAsyncKeyState`) whether the key was really held. Tested by hiding the release from the hook: 0 of 4 taps
+  opened Beeline before, 8 of 8 after; Win + another key still doesn't open it. Not tested with a real Win+L.
+- The rest of the capture is already the same idea in both (low-level hook, a mask key to keep Start closed, a marker
+  on our own injected keys), so nothing else changed.
