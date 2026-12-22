@@ -6,7 +6,7 @@ Windows 11 Spotlight-style launcher in Rust. Read `docs/specification.md`, `docs
 
 - Development happens in approved phases (1 Discovery → 2 UI foundation → 3 Windows integration/launcher → 4 Calculator → 5 Currency → 6 Polish → 7 Packaging). Explain the plan for a phase and wait for approval before starting it.
 - Strict scope: change only what was requested or approved. No unrelated refactors, features, dependency or config changes without asking.
-- No registry, policy or system changes beyond what the spec allows (only the optional per-user `Run` entry).
+- No registry, policy or system changes beyond what the spec allows (only two per-user entries: the optional `Run` value, and the `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Beeline` key that setup adds and uninstall removes).
 - Commits only with the owner's approval; never run destructive Git commands without approval.
 - Never claim something was tested unless it was actually run. Distinguish implemented / tested / verified on real Windows 11.
 - UI and design work must use the `/frontend-design` skill. Design changes are approved via HTML mockups before native implementation.
