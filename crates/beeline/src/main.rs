@@ -173,6 +173,7 @@ fn run() -> Result<(), slint::PlatformError> {
         results: RefCell::new(Vec::new()),
         confirming: Cell::new(None),
         timers: RefCell::new(Timers::default()),
+        base_height: Cell::new(GEOMETRY.min_height),
         tour: RefCell::new(Tour::default()),
         calc: RefCell::new(Calculator::default()),
         currency: RefCell::new(CurrencyState::default()),
@@ -191,6 +192,7 @@ fn run() -> Result<(), slint::PlatformError> {
     ui.on_move_selection(|delta| with_app(|app| app.move_selection(delta)));
     ui.on_activate(|index, elevated| with_app(|app| app.activate(index, elevated)));
     ui.on_dismiss(|| with_app(|app| app.dismiss()));
+    ui.on_list_timers(|| with_app(|app| app.list_timers()));
     ui.on_tour_next(|| with_app(|app| app.tour_next()));
     ui.on_tour_previous(|| with_app(|app| app.tour_previous()));
     ui.on_tour_end(|| with_app(|app| app.end_tour()));
@@ -250,6 +252,8 @@ struct App {
     /// "Shut down" or "Restart" waits for the second Enter.
     confirming: Cell<Option<Confirming>>,
     timers: RefCell<Timers>,
+    /// Height of what the panel shows, without the running timers.
+    base_height: Cell<f32>,
     tour: RefCell<Tour>,
     calc: RefCell<Calculator>,
     currency: RefCell<CurrencyState>,
@@ -434,11 +438,13 @@ impl App {
         ui.set_settings_open(false);
         ui.set_notice_offline(false);
         self.reset_calculator(&ui);
-        ui.set_height_duration(0);
-        ui.set_panel_height(GEOMETRY.min_height);
         self.results.borrow_mut().clear();
         self.confirming.set(None);
         self.reset_timer_rows();
+        self.base_height.set(GEOMETRY.min_height);
+        let height = GEOMETRY.min_height + self.show_timer_strip(&ui);
+        ui.set_height_duration(0);
+        ui.set_panel_height(height);
         self.reset_conversion(&ui);
         self.refresh_time_zones();
         if let Some(rates) = self.rates.borrow().as_ref() {
@@ -449,8 +455,8 @@ impl App {
         }
 
         host.place_on_primary();
-        host.animate_height(GEOMETRY.min_height, self.motion(0, EASE_STANDARD));
-        host.set_hit_height(GEOMETRY.min_height);
+        host.animate_height(height, self.motion(0, EASE_STANDARD));
+        host.set_hit_height(height);
         let focused = host.show();
         ui.set_lifted(false);
         ui.set_open(true);
@@ -626,10 +632,12 @@ impl App {
     /// `exit`: the back-to-search easing.
     fn set_height(&self, height: f32, duration_ms: u32, exit: bool) {
         let Some(ui) = self.ui.upgrade() else { return };
+        self.base_height.set(height);
+        let strip = self.show_timer_strip(&ui);
         let height = match self.tour_height() {
             Some(fixed) if fixed == ui.get_panel_height() => return,
             Some(fixed) => fixed,
-            None => height,
+            None => height + strip,
         };
         let growing = height >= ui.get_panel_height();
         ui.set_height_duration(i64::from(duration_ms));

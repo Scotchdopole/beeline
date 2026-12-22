@@ -21,6 +21,9 @@ pub const fn conversion_height() -> f32 {
     FIELD + DIVIDER + CONVERSION
 }
 
+/// The running timers under the search field, with their divider.
+pub const TIMER_STRIP: f32 = DIVIDER + 36.0;
+
 /// The tour's caption at the bottom of the panel.
 pub const TOUR_CAPTION: f32 = 84.0;
 /// The tour's first step: the search field and the keys that open Beeline.
@@ -82,6 +85,7 @@ mod tests {
         assert_eq!(panel_height(6, false, false), MAX_PANEL_HEIGHT);
         assert_eq!(panel_height(9, false, false), MAX_PANEL_HEIGHT);
         assert_eq!(MAX_PANEL_HEIGHT, 379.0);
+        const { assert!(MAX_PANEL_HEIGHT + TIMER_STRIP <= WINDOW_MAX_HEIGHT) };
         assert_eq!(calculator_height(false), 207.0);
         assert_eq!(calculator_height(true), 423.0);
         assert_eq!(WINDOW_MAX_HEIGHT, 423.0);

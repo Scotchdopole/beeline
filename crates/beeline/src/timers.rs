@@ -1,4 +1,5 @@
-//! Timers: `timer 10m` offers to start one, `timer` lists the running ones. At the
+//! Timers: `timer 10m` offers to start one, `timer` lists the running ones. While
+//! any run, they also show under the search field, whatever is being typed. At the
 //! end Beeline shows a notification and plays Windows' alarm sound. Timers live as
 //! long as Beeline runs; they are not written to disk.
 
@@ -6,16 +7,21 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use beeline_convert::time_text;
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{Model, ModelRc, SharedString, VecModel};
 
 use crate::convert::now_minutes;
 use crate::ui::{ResultRow, SearchPanel};
-use crate::{App, GEOMETRY, State, layout, text, with_app};
+use crate::{App, GEOMETRY, HEIGHT_MS, State, layout, text, with_app};
 
 const MAX_SECONDS: u64 = 99 * 3600;
 /// Longest wait between two looks at the timers. Windows' waits stand still while
 /// the PC sleeps; the clock behind `Instant` doesn't.
 const LOOK_EVERY: Duration = Duration::from_secs(30);
+/// How often the shown times are brought up to date: often enough that no second is
+/// skipped. Nothing is redrawn while the text stays the same.
+const TICK: Duration = Duration::from_millis(250);
+/// Most timers side by side under the search field.
+const MAX_IN_STRIP: usize = 5;
 /// Pictogram: a stopwatch.
 const GLYPH: &str = "\u{E916}";
 
@@ -51,7 +57,7 @@ pub struct Timers {
     rows: Vec<Row>,
     /// Goes off when the next timer ends.
     alarm: slint::Timer,
-    /// Counts the remaining time down while rows are showing.
+    /// Counts the remaining time down while the panel shows any.
     ticker: slint::Timer,
 }
 
@@ -101,6 +107,11 @@ fn countdown(seconds: u64) -> String {
     if hours > 0 { format!("{hours}:{minutes:02}:{seconds:02}") } else { format!("{minutes}:{seconds:02}") }
 }
 
+/// Counts 10:00 … 0:01, not 9:59 … 0:00.
+fn time_left(ends: Instant, now: Instant) -> String {
+    countdown(ends.saturating_duration_since(now).as_millis().div_ceil(1000) as u64)
+}
+
 impl App {
     /// Shows what a timer query asks for. `false` when `query` isn't one, so the
     /// search goes on.
@@ -119,11 +130,8 @@ impl App {
         };
         let shown = !rows.is_empty();
         self.timers.borrow_mut().rows = rows;
-        if !shown {
-            self.timers.borrow().ticker.stop();
-            if message.is_empty() {
-                return false;
-            }
+        if !shown && message.is_empty() {
+            return false;
         }
         self.calc.borrow_mut().answer = None;
         ui.set_answer(SharedString::new());
@@ -137,11 +145,6 @@ impl App {
         let height = layout::panel_height(rows.len(), !message.is_empty(), false);
         ui.set_results(ModelRc::new(VecModel::from(rows)));
         self.set_height(height.max(GEOMETRY.min_height), duration_ms, exit);
-        if shown {
-            self.timers.borrow().ticker.start(slint::TimerMode::Repeated, Duration::from_secs(1), || {
-                with_app(|app| app.tick_timers());
-            });
-        }
         true
     }
 
@@ -174,9 +177,48 @@ impl App {
 
     /// The panel closes or shows something else.
     pub(crate) fn reset_timer_rows(&self) {
-        let mut timers = self.timers.borrow_mut();
-        timers.rows.clear();
-        timers.ticker.stop();
+        self.timers.borrow_mut().rows.clear();
+    }
+
+    /// Brings the running timers under the search field up to date and returns the
+    /// height they take. Not shown where there is no search field (calculator,
+    /// settings), in the introduction, or while the list of timers shows them anyway.
+    pub(crate) fn show_timer_strip(&self, ui: &SearchPanel) -> f32 {
+        let (left, note) = {
+            let timers = self.timers.borrow();
+            let listed = timers.rows.iter().any(|row| matches!(row, Row::Running(_)));
+            if listed || ui.get_settings_open() || ui.get_calc_open() || self.tour_running() {
+                (Vec::new(), String::new())
+            } else {
+                let now = Instant::now();
+                let left: Vec<SharedString> =
+                    timers.running.iter().take(MAX_IN_STRIP).map(|timer| time_left(timer.ends, now).into()).collect();
+                let note = match timers.running.as_slice() {
+                    [only] => text::timer_name(only.seconds),
+                    more if more.len() > MAX_IN_STRIP => text::more_timers(more.len() - MAX_IN_STRIP),
+                    _ => String::new(),
+                };
+                (left, note)
+            }
+        };
+        let height = if left.is_empty() { 0.0 } else { layout::TIMER_STRIP };
+        if !ui.get_timers_left().iter().eq(left.iter().cloned()) {
+            ui.set_timers_left(ModelRc::new(VecModel::from(left)));
+        }
+        ui.set_timers_note(note.into());
+        let timers = self.timers.borrow();
+        if !timers.ticker.running() && !(timers.running.is_empty() && timers.rows.is_empty()) {
+            timers.ticker.start(slint::TimerMode::Repeated, TICK, || with_app(|app| app.tick_timers()));
+        }
+        height
+    }
+
+    /// A click on the timers under the search field: the list, where Enter cancels one.
+    pub(crate) fn list_timers(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        ui.set_query("timer".into());
+        self.update("timer");
+        ui.invoke_focus_search(5);
     }
 
     fn start_timer(&self, seconds: u64) {
@@ -218,11 +260,14 @@ impl App {
         self.look_again();
     }
 
-    /// Once a second while timer rows show, and when a timer ends.
+    /// While the panel shows timers, and when one ends.
     fn tick_timers(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
-        if self.state.get() != State::Open || self.timer_row_count() == 0 {
+        let none = self.timer_row_count() == 0 && self.timers.borrow().running.is_empty();
+        if self.state.get() != State::Open || none {
             self.timers.borrow().ticker.stop();
+        }
+        if self.state.get() != State::Open {
             return;
         }
         if parse(&ui.get_query()) == Some(Query::List) && self.running_rows() != self.timers.borrow().rows {
@@ -230,7 +275,18 @@ impl App {
             self.update(&ui.get_query());
             return;
         }
-        ui.set_results(ModelRc::new(VecModel::from(self.timer_rows())));
+        if self.timer_row_count() > 0 {
+            let rows = self.timer_rows();
+            let same = |(old, new): (ResultRow, &ResultRow)| old.name == new.name && old.detail == new.detail;
+            if !ui.get_results().iter().zip(&rows).all(same) {
+                ui.set_results(ModelRc::new(VecModel::from(rows)));
+            }
+        }
+        // The last timer ended (or the first one started): the panel gets lower or taller.
+        let shown = ui.get_timers_left().row_count() > 0;
+        if shown != (self.show_timer_strip(&ui) > 0.0) {
+            self.set_height(self.base_height.get(), HEIGHT_MS, false);
+        }
     }
 
     fn running_rows(&self) -> Vec<Row> {
@@ -257,9 +313,7 @@ impl App {
                 }
                 Row::Running(ends) => {
                     let timer = timers.running.iter().find(|timer| timer.ends == *ends)?;
-                    let left = ends.saturating_duration_since(now);
-                    // Counts 10:00 … 0:01, not 9:59 … 0:00.
-                    let name = text::timer_left(&countdown(left.as_millis().div_ceil(1000) as u64));
+                    let name = text::timer_left(&time_left(*ends, now));
                     Some(row(name, text::timer_name(timer.seconds), text::CANCEL))
                 }
             })

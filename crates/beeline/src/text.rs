@@ -91,6 +91,11 @@ pub fn timer_ends(time: &str) -> String {
     format!("Ends at {time}")
 }
 
+/// After the running timers that fit: how many there are besides.
+pub fn more_timers(count: usize) -> String {
+    format!("and {count} more")
+}
+
 pub fn timer_left(countdown: &str) -> String {
     format!("{countdown} left")
 }

@@ -58,6 +58,7 @@ Not in v1: files, folders, web search, other system commands.
 
 - `timer 10m`, `timer 30s`, `timer 10h`, `timer 1h 30m`, up to 99 hours. The row shows when it ends; Enter starts it and closes the panel.
 - `timer` lists the running ones with the time left; Enter cancels the selected one.
+- While any run, a slim row under the search field shows the time left whenever the panel is open, also above results: a single timer with its length, several side by side (up to five, then "and 2 more"). A click opens the list. The calculator, the settings and the introduction don't show it.
 - At the end: a tray notification and the alarm sound set in Windows, once.
 - Kept while Beeline runs, not written to disk: quitting Beeline or restarting the PC ends them.
 

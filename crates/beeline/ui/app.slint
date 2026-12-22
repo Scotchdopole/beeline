@@ -168,6 +168,48 @@ component KeyCap inherits Rectangle {
     }
 }
 
+// The running timers, under the search field. A click lists them.
+component TimerStrip inherits Rectangle {
+    callback clicked;
+    in property <[string]> left;
+    in property <string> note;
+    height: 36px;
+    background: touch.pressed ? Theme.fill-control : touch.has-hover ? Theme.fill-hover : transparent;
+    accessible-role: button;
+    accessible-label: "Running timers";
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: Theme.text-inset;
+        padding-right: Theme.text-inset;
+        spacing: 18px;
+        alignment: start;
+        // The stopwatch stands under the search icon, the first time under the text.
+        Text {
+            text: "\u{E916}";
+            font-family: Theme.font-icons;
+            font-size: 16px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+        for time in root.left: Text {
+            text: time;
+            font-family: Theme.font-text;
+            font-size: 14px;
+            font-weight: 600;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+        }
+        if root.note != "": Text {
+            text: root.note;
+            font-family: Theme.font-text;
+            font-size: 12px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+    }
+}
+
 // Reverses a conversion (Tab).
 component SwapButton inherits Rectangle {
     callback clicked;
@@ -585,6 +627,10 @@ export component SearchPanel inherits Window {
     // The notice is about the connection (wifi-off icon instead of the alert).
     in property <bool> notice-offline;
 
+    // Time left of each running timer ("9:32"), and a word about them.
+    in property <[string]> timers-left;
+    in property <string> timers-note;
+
     // Introduction: the panel types examples itself, the caption explains them.
     in property <bool> tour-open;
     // Its first step: the keys that open Beeline.
@@ -622,6 +668,7 @@ export component SearchPanel inherits Window {
     callback move-selection(int);
     callback activate(int, bool);
     callback dismiss();
+    callback list-timers();
     callback tour-next();
     callback tour-previous();
     callback tour-end();
@@ -852,6 +899,17 @@ export component SearchPanel inherits Window {
                     alignment: center;
                     CalculatorButton { clicked => { root.open-calculator(); } }
                 }
+            }
+
+            if root.timers-left.length > 0: Rectangle {
+                height: 1px;
+                background: Theme.stroke-hairline;
+            }
+
+            if root.timers-left.length > 0: TimerStrip {
+                left: root.timers-left;
+                note: root.timers-note;
+                clicked => { root.list-timers(); }
             }
 
             if root.results.length > 0 || root.message != "" || root.conversion: Rectangle {
