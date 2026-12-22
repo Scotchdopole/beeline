@@ -22,6 +22,8 @@ crates/
   beeline-setup/      the installer: embeds the release beeline.exe (build.rs, `BEELINE_PAYLOAD`), copies it, adds shortcuts.
 scripts/package.ps1   builds dist\Beeline-Setup-<version>.exe and SHA256SUMS.txt
 .github/workflows/    release.yml: on a version tag, lint, test, package, publish the GitHub release
+                      website.yml: publishes website/ with GitHub Pages
+website/              the download page: static HTML, CSS and a little script
 docs/                 specification, architecture, decisions
 spikes/               throwaway Phase 1 prototypes (not part of the product)
 ```

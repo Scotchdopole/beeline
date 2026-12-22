@@ -3,9 +3,11 @@
 A minimalist, very fast launcher for Windows 11, inspired by macOS Spotlight.
 Tap the Windows key, type, press Enter. Beeline also calculates (`25 * (8 + 2)`) and converts currencies (`10 CZK to USD`) inline.
 
+**[Download Beeline](https://scotchdopole.github.io/beeline/)** for Windows 11. Free and open source.
+
 ## Install
 
-1. Download `Beeline-Setup-<version>.exe` from the latest release.
+1. Download `Beeline-Setup-<version>.exe` from the [latest release](https://github.com/Scotchdopole/beeline/releases/latest).
 2. Run it. Beeline installs for your account only, in `%LOCALAPPDATA%\Programs\Beeline`; no administrator rights are needed.
    The setup isn't code-signed, so Windows SmartScreen may warn the first time: choose **More info → Run anyway** if the file's
    SHA-256 matches `SHA256SUMS.txt` in the same release.
@@ -48,6 +50,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 `scripts\package.ps1` builds the installer into `dist\`. Pushing a tag such as `v0.2.0` (matching the version in `Cargo.toml`)
 runs `.github/workflows/release.yml`, which checks the code and publishes the installer as a GitHub release.
+The download page lives in `website/`; pushing a change to it publishes it through `.github/workflows/website.yml`.
 
 ## Documentation
 
@@ -60,4 +63,11 @@ runs `.github/workflows/release.yml`, which checks the code and publishes the in
 Beeline is available under either the [MIT](LICENSE-MIT) or the [Apache 2.0](LICENSE-APACHE) licence, at your option.
 
 Its interface is built with [Slint](https://slint.dev), used under the Slint Royalty-free Desktop, Mobile, and Web Applications
-License, which asks for the "Made with Slint" credit shown in Beeline settings.
+License, which asks for this badge here and on the download page:
+
+<a href="https://slint.dev">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-dark.svg">
+    <img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg" alt="Made with Slint" height="48">
+  </picture>
+</a>

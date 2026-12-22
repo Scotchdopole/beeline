@@ -291,7 +291,9 @@ window rectangle with that radius. `SetWindowRgn` gives jagged (unantialiased) c
   workflow's own token; no secrets in the repository). The tag must match `Cargo.toml`'s version.
 - **Unsigned**: SmartScreen warns on first start; the README explains it and the release has SHA-256 sums.
 - **Licence**: MIT OR Apache-2.0, the Rust ecosystem's usual pair, for an open-source project. Slint is used under its
-  royalty-free desktop licence, which asks for the "Made with Slint" credit (in Beeline settings).
+  royalty-free desktop licence. It asks for its About widget in the app or its "Made with Slint" badge on the public
+  download page; Beeline shows the badge on the website and in the README (the text in Beeline settings alone
+  would not be enough).
 - **Verified on this PC**: silent and interactive install (files, shortcuts, identical binary, Beeline started);
   setup over a running Beeline (it quit and was replaced in ~1 s); silent and interactive uninstall with Beeline
   running (program, shortcuts, data gone, no process left); a setup without Beeline inside refuses with an error;

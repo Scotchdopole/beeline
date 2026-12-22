@@ -16,8 +16,8 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 license = "MIT OR Apache-2.0"
-# Filled in once the project is on GitHub: the update check asks this repository's releases.
-repository = ""
+# The update check asks this repository's releases.
+repository = "https://github.com/Scotchdopole/beeline"
 
 [workspace.dependencies]
 beeline-calc = { path = "crates/beeline-calc" }
