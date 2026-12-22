@@ -30,7 +30,7 @@ A small application that works exceptionally well beats a large unfinished one.
 
 ## 3. Search sources (v1)
 
-1. **Installed applications** — the same set the Start menu shows (`shell:AppsFolder`: Win32 shortcuts + Store/MSIX apps), cached on disk and refreshed when Start Menu folders or packages change.
+1. **Installed applications** — the same set the Start menu shows (`shell:AppsFolder`: Win32 shortcuts + Store/MSIX apps) without its links to websites (`http`/`https`) and help or document files (such as `.chm`, `.pdf`, `.txt`); game links such as `steam://` stay. Cached on disk and refreshed when Start Menu folders or packages change.
 2. **Windows Settings pages** — a curated built-in list of `ms-settings:` URIs with names and keywords (Windows has no supported API to enumerate them).
 
 Not in v1: files, folders, web search, system commands.

@@ -95,5 +95,8 @@ mod tests {
         assert!(display.is_some_and(|i| catalog.targets[i].icon_id() == SETTINGS_APP_ID));
         let own = catalog.index.search("beeline set", &beeline_search::History::default(), 0, 6);
         assert_eq!(own.first().map(|&i| &catalog.targets[i]), Some(&Target::BeelineSettings));
+        let apps = catalog.index.search("apps", &beeline_search::History::default(), 0, 6);
+        let installed = catalog.position("settings:ms-settings:appsfeatures");
+        assert!(installed.is_some_and(|i| apps.contains(&i)));
     }
 }

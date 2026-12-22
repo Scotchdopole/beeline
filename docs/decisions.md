@@ -184,6 +184,10 @@ window rectangle with that radius. `SetWindowRgn` gives jagged (unantialiased) c
 **Decisions.**
 - **App list** = `shell:AppsFolder`, enumerated with `IShellItem`/`IEnumShellItems` on a worker thread. The id is
   the item's parsing name (its AppUserModelID); "packaged" = it has `System.AppUserModel.PackageFamilyName`.
+- **Websites and documents are left out** (2026-12-22): installers add entries such as "Node.js website" or "Read Me".
+  Six Windows SDK links with "Apps" in their names filled all six rows for "apps" and hid Settings' "Installed apps"
+  page. Left out are `http`/`https` links and help or document files. A shortcut to a `.url` file is judged by the
+  address in that file. Steam games are links too (`steam://`), so other schemes stay, as do `.msc` tools.
 - **"Run as administrator" is offered exactly when Windows offers it**: the item's own context menu has the
   `runas` verb. This is more accurate than "never for Store apps": Windows Terminal is a Store app that supports
   it, Calculator and Settings don't, web links don't.

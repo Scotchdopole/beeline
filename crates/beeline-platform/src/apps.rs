@@ -31,6 +31,13 @@ pub const SETTINGS_APP_ID: &str = "windows.immersivecontrolpanel_cw5n1h2txyewy!m
 const PKEY_PACKAGE_FAMILY_NAME: PROPERTYKEY =
     PROPERTYKEY { fmtid: GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3), pid: 17 };
 
+/// `System.Link.TargetParsingPath`: the file or address a Start menu shortcut opens.
+const PKEY_LINK_TARGET: PROPERTYKEY =
+    PROPERTYKEY { fmtid: GUID::from_u128(0xb9b4b3fc_2b51_4a42_b5d8_324146afcf25), pid: 2 };
+
+/// Help and document files installers add to the Start menu next to the app.
+const DOCUMENT_EXTENSIONS: [&str; 9] = ["chm", "hlp", "txt", "rtf", "pdf", "htm", "html", "mht", "md"];
+
 /// One entry of the Start menu's app list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InstalledApp {
@@ -74,7 +81,8 @@ impl Drop for ComApartment {
     }
 }
 
-/// Every app in the Start menu's list. Needs a [`ComApartment`] on this thread.
+/// Every app in the Start menu's list, without its links to websites and documents.
+/// Needs a [`ComApartment`] on this thread.
 pub fn installed_apps(_com: &ComApartment) -> Result<Vec<InstalledApp>, PlatformError> {
     // SAFETY: documented shell calls with a constant path; COM is initialised (`_com`).
     let folder: IShellItem =
@@ -108,8 +116,47 @@ fn describe(item: &IShellItem) -> Option<InstalledApp> {
         return None;
     }
     let packaged = string_property(item, &PKEY_PACKAGE_FAMILY_NAME).is_some_and(|family| !family.is_empty());
+    if !packaged && is_website_or_document(item, &id) {
+        return None;
+    }
     let can_elevate = has_verb(item, "runas");
     Some(InstalledApp { id, name, packaged, can_elevate })
+}
+
+/// Whether a Start menu entry only opens a website or a document ("Node.js website",
+/// "Read Me"). Links to anything else stay: Steam games are `steam://` links.
+fn is_website_or_document(item: &IShellItem, id: &str) -> bool {
+    if is_web_address(id) {
+        return true;
+    }
+    match file_extension(id).as_deref() {
+        // A shortcut to a link file: what counts is where that link goes.
+        Some("url") => string_property(item, &PKEY_LINK_TARGET)
+            .and_then(|path| std::fs::read(path).ok())
+            .is_some_and(|file| links_to_website(&String::from_utf8_lossy(&file))),
+        Some(extension) => DOCUMENT_EXTENSIONS.contains(&extension),
+        None => false,
+    }
+}
+
+fn is_web_address(text: &str) -> bool {
+    let text = text.trim_start().to_ascii_lowercase();
+    text.starts_with("http://") || text.starts_with("https://")
+}
+
+/// The lower-case extension of an id that is a file path; other ids have none.
+fn file_extension(id: &str) -> Option<String> {
+    let (_, file) = id.rsplit_once('\\')?;
+    let (_, extension) = file.rsplit_once('.')?;
+    Some(extension.to_ascii_lowercase())
+}
+
+/// Whether the contents of a `.url` file point to a website.
+fn links_to_website(file: &str) -> bool {
+    file.lines()
+        .filter_map(|line| line.split_once('='))
+        .find(|(key, _)| key.trim().eq_ignore_ascii_case("url"))
+        .is_some_and(|(_, address)| is_web_address(address))
 }
 
 /// A string property of the item, if it has one.
@@ -247,7 +294,26 @@ fn take_string(text: PWSTR) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::premultiply;
+    use super::{DOCUMENT_EXTENSIONS, file_extension, is_web_address, links_to_website, premultiply};
+
+    #[test]
+    fn only_websites_and_documents_are_left_out() {
+        assert!(is_web_address("https://nodejs.org/"));
+        assert!(is_web_address("HTTP://support.steampowered.com/"));
+        assert!(!is_web_address("steam://rungameid/730"));
+        assert!(links_to_website("[InternetShortcut]\r\nURL=http://go.microsoft.com/fwlink/?LinkId=529576\r\n"));
+        assert!(!links_to_website("[InternetShortcut]\r\nURL=steam://rungameid/730\r\n"));
+        assert!(!links_to_website(""));
+
+        let is_document = |id: &str| file_extension(id).is_some_and(|e| DOCUMENT_EXTENSIONS.contains(&e.as_str()));
+        assert!(is_document(r"{6D809377-6AF0-444B-8957-A3773F02200E}\7-Zip\7-zip.CHM"));
+        assert!(is_document(r"C:\Tools\Read me.txt"));
+        assert!(!is_document(r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\services.msc"));
+        assert!(!is_document(r"C:\Tools\tool.exe"));
+        assert!(!is_document(r"C:\Docs.html\tool"));
+        assert!(!is_document("Vendor.Notes.md"));
+        assert!(!is_document("Microsoft.WindowsTerminal_8wekyb3d8bbwe!App"));
+    }
 
     #[test]
     fn premultiplies_with_rounding() {
