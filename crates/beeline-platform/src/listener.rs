@@ -47,6 +47,8 @@ pub enum Trigger {
     Open,
     /// "Settings" in the tray menu.
     Settings,
+    /// "How to use Beeline" in the tray menu.
+    Tour,
     /// "Pause Windows key" in the tray menu was switched (`true`: paused).
     WinKeyPaused(bool),
     /// "Quit" in the tray menu.
@@ -59,6 +61,7 @@ pub struct TrayText {
     pub tooltip: &'static str,
     pub open: &'static str,
     pub settings: &'static str,
+    pub tour: &'static str,
     pub pause: &'static str,
     pub quit: &'static str,
     /// Notification when Alt+Space can't be registered: title and body.
@@ -117,6 +120,7 @@ const MENU_OPEN: u32 = 1;
 const MENU_PAUSE: u32 = 2;
 const MENU_QUIT: u32 = 3;
 const MENU_SETTINGS: u32 = 4;
+const MENU_TOUR: u32 = 5;
 
 /// dwExtraInfo marker on keys Beeline injects itself; the hook ignores them.
 pub(crate) const SELF_MARKER: usize = 0xBEE1_0001;
@@ -486,6 +490,7 @@ fn show_menu(window: HWND, state: &mut State, at: POINT) {
         let Ok(menu) = CreatePopupMenu() else { return };
         let _ = AppendMenuW(menu, MF_STRING, MENU_OPEN as usize, &windows_core::HSTRING::from(state.text.open));
         let _ = AppendMenuW(menu, MF_STRING, MENU_SETTINGS as usize, &windows_core::HSTRING::from(state.text.settings));
+        let _ = AppendMenuW(menu, MF_STRING, MENU_TOUR as usize, &windows_core::HSTRING::from(state.text.tour));
         let pause_flags = MF_STRING | if state.paused { MF_CHECKED } else { MF_UNCHECKED };
         let _ = AppendMenuW(menu, pause_flags, MENU_PAUSE as usize, &windows_core::HSTRING::from(state.text.pause));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
@@ -499,6 +504,7 @@ fn show_menu(window: HWND, state: &mut State, at: POINT) {
     match chosen {
         MENU_OPEN => (state.on_trigger)(Trigger::Open),
         MENU_SETTINGS => (state.on_trigger)(Trigger::Settings),
+        MENU_TOUR => (state.on_trigger)(Trigger::Tour),
         MENU_PAUSE => {
             let paused = !state.paused;
             set_paused(state, paused);

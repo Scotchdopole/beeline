@@ -63,7 +63,7 @@ Not in v1: files, folders, web search, other system commands.
 
 ### Introduction
 
-- Shown the first time Beeline opens, until it was on screen for three seconds or was skipped; `tour_seen` in Beeline's settings file remembers it. "How to use Beeline" (or `tutorial`) in the search shows it again.
+- Shown the first time Beeline opens, until it was on screen for three seconds or was skipped; `tour_seen` in Beeline's settings file remembers it. "How to use Beeline" in the tray menu, or in the search (also `tutorial`), shows it again.
 - Six steps: the keys, search, calculator, conversions, timers and power, settings. The panel types examples into its own field and shows the real results; a caption at the bottom explains them.
 - Enter or → goes on, ← back, Esc skips. Nothing shown in it can be opened, copied, started or shut down.
 - With Windows' animations off, examples appear at once and the key doesn't move.
@@ -133,7 +133,7 @@ They use the same row, Enter (copy) and Tab (Swap) as currencies, need no intern
 
 ## 8. Settings, startup, tray
 
-- Tray icon: Open Beeline, Settings, Pause Windows key (the same switch as in settings), Quit.
+- Tray icon: Open Beeline, Settings, How to use Beeline (the introduction again), Pause Windows key (the same switch as in settings), Quit.
 - **Beeline settings** view inside the panel (tray menu, or search "Beeline settings"), styled like the calculator view: back button, three rows, footer with the version and "Made with Slint". ↑↓ (or Tab) move between rows, Space/Enter switch, ←→ change the currency, Esc goes back.
   - *Open with the Windows key* (on by default; Alt+Space always works).
   - *Start with Windows* (off by default).

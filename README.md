@@ -32,7 +32,7 @@ its Start menu shortcuts, its registry entries, and its settings, history and sa
 | `tutorial` | The introduction from the first launch again |
 | `Beeline settings` | Windows key on/off, Start with Windows, home currency, update check |
 
-Esc closes the panel. The tray icon has Open, Settings, Pause Windows key and Quit.
+Esc closes the panel. The tray icon has Open, Settings, How to use Beeline, Pause Windows key and Quit.
 
 ## What it touches
 

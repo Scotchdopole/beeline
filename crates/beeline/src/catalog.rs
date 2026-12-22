@@ -82,7 +82,7 @@ impl Catalog {
         targets.push(Target::BeelineSettings);
         items.push(Item {
             id: "beeline:tour".into(),
-            name: "How to use Beeline".into(),
+            name: crate::text::HOW_TO_USE.into(),
             keywords: ["help", "tutorial", "introduction", "tour", "guide", "beeline help", "getting started"]
                 .iter()
                 .map(|k| (*k).to_owned())

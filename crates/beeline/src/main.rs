@@ -395,6 +395,7 @@ impl App {
             Trigger::WinKey | Trigger::Hotkey => self.open(true),
             Trigger::Open => self.open(false),
             Trigger::Settings => self.open_settings_view(),
+            Trigger::Tour => self.start_tour(),
             Trigger::WinKeyPaused(paused) => self.winkey_changed(!paused),
             Trigger::Quit => self.quit(),
         }

@@ -2,10 +2,14 @@
 
 use beeline_platform::{PowerAction, TrayText};
 
+/// The introduction, in the search and in the tray menu.
+pub const HOW_TO_USE: &str = "How to use Beeline";
+
 pub const TRAY: TrayText = TrayText {
     tooltip: "Beeline",
     open: "Open Beeline",
     settings: "Settings",
+    tour: HOW_TO_USE,
     pause: "Pause Windows key",
     quit: "Quit Beeline",
     hotkey_taken: ("Alt+Space is taken", "Another app uses Alt+Space. Beeline still opens with the Windows key."),
