@@ -43,6 +43,8 @@ slint = { version = "1.19.1", default-features = false, features = [
     "raw-window-handle-06",
 ] }
 slint-build = "1.19.1"
+# Build time only: the icon and version of the two programs.
+winresource = "0.1.34"
 windows = "0.101.0"
 windows-core = "0.101.0"
 windows-numerics = "0.101.0"

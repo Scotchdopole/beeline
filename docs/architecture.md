@@ -7,7 +7,7 @@ Status: **draft for approval** (Phase 1). Requirements live in `specification.md
 - **Rust** (stable, MSVC toolchain, edition 2024).
 - **Slint 1.19** for UI, winit backend, **software renderer** only (see ADR-002).
 - **windows-rs** for all Win32/WinRT/COM interop.
-- Small, deliberate dependency set: `slint`, `windows`, `serde` + `serde_json` (app cache, launch history), `png` (icon cache), `rust_decimal` (exact calculator and currency arithmetic). HTTPS goes through WinHTTP (part of Windows), the settings file and the log are written by hand: no `toml`, HTTP or logging crates. No async runtime.
+- Small, deliberate dependency set: `slint`, `windows`, `serde` + `serde_json` (app cache, launch history), `png` (icon cache), `rust_decimal` (exact calculator and currency arithmetic). HTTPS goes through WinHTTP (part of Windows), the settings file and the log are written by hand: no HTTP or logging crates. Build time only: `slint-build` and `winresource` (icon and version of the program files). No async runtime.
 
 ## Workspace layout
 

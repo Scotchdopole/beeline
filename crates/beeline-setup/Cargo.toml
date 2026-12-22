@@ -11,5 +11,9 @@ repository.workspace = true
 # Dialogs, shortcuts, quitting a running copy (all Windows interop lives there).
 beeline-platform.workspace = true
 
+[build-dependencies]
+# Puts the icon and the version into the installer.
+winresource.workspace = true
+
 [lints]
 workspace = true

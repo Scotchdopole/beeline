@@ -23,6 +23,8 @@ png.workspace = true
 [build-dependencies]
 # Compiles the `.slint` files in `ui/` (design tokens live in their own file).
 slint-build.workspace = true
+# Puts the icon and the version into `beeline.exe`.
+winresource.workspace = true
 
 [lints]
 workspace = true

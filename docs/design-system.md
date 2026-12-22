@@ -8,6 +8,12 @@ Native UI must follow these tokens; new UI reuses them instead of inventing new 
 The shortest line from question to answer. White on dark acrylic, so the only colour on screen is the apps' own icons.
 Answers (calculation, conversion) appear at the end of the line being typed, not in a separate result card.
 
+## Logo
+
+A magnifier with a honeycomb cell as its lens, one line weight, soft corners. `assets/logo/`: `beeline-icon.svg` (on the dark
+tile: program files, website), `beeline-mark.svg` (alone: tray, drawn in `listener.rs` at the size Windows asks for) and
+`beeline.ico` (16–256 px; the mark is larger on the tile at 32 px and below). White on dark, never coloured.
+
 ## Typeface
 
 Segoe UI Variable (Windows 11 system font, nothing bundled), using its optical sizes:

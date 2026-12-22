@@ -573,12 +573,12 @@ fn show_notification(window: HWND, (title, body): (&str, &str), flags: NOTIFY_IC
     }
 }
 
-/// The tray icon: a white magnifier, matching the panel's search icon, drawn at
+/// The tray icon: Beeline's logo in white (`assets/logo/beeline-mark.svg`), drawn at
 /// the small-icon size Windows asks for (so it is sharp at any display scale).
 fn tray_icon() -> Option<HICON> {
     // SAFETY: plain metric query.
     let size = unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 64);
-    let pixels = magnifier(size as usize);
+    let pixels = logo(size as usize);
     let header = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -612,21 +612,46 @@ fn tray_icon() -> Option<HICON> {
     }
 }
 
-/// Premultiplied BGRA pixels of a white magnifier (ring and handle), anti-aliased.
-fn magnifier(size: usize) -> Vec<u8> {
-    let s = size as f32;
-    let (cx, cy, radius, ring) = (0.42 * s, 0.42 * s, 0.27 * s, 0.075 * s);
-    let (hx0, hy0, hx1, hy1, handle) = (0.62 * s, 0.62 * s, 0.86 * s, 0.86 * s, 0.085 * s);
+/// Premultiplied BGRA pixels of the logo, anti-aliased: a magnifier with a
+/// honeycomb cell as its lens. Lengths are those of the SVG (64 units wide).
+fn logo(size: usize) -> Vec<u8> {
+    const CENTRE: f32 = 27.0;
+    const RADIUS: f32 = 18.0;
+    /// How far from a corner its rounding starts.
+    const SOFT: f32 = 3.5;
+    const HALF_STROKE: f32 = 4.25;
+    // The logo's bounds, so that it fills the icon.
+    const START: f32 = 4.5;
+    const SPAN: f32 = 54.0;
+
+    let corner = |i: usize| {
+        let angle = (i as f32 * 60.0 + 15.0).to_radians();
+        (CENTRE + RADIUS * angle.sin(), CENTRE - RADIUS * angle.cos())
+    };
+    let mut outline = Vec::with_capacity(19);
+    for i in 0..6 {
+        let (at, before, after) = (corner(i), corner(i + 5), corner(i + 1));
+        // A side of a regular hexagon is as long as its radius.
+        let toward = |p: (f32, f32)| (at.0 + (p.0 - at.0) * SOFT / RADIUS, at.1 + (p.1 - at.1) * SOFT / RADIUS);
+        let (from, to) = (toward(before), toward(after));
+        let middle = ((from.0 + 2.0 * at.0 + to.0) / 4.0, (from.1 + 2.0 * at.1 + to.1) / 4.0);
+        outline.extend([from, middle, to]);
+    }
+    outline.push(outline[0]);
+    let mut lines: Vec<_> = outline.windows(2).map(|pair| (pair[0], pair[1])).collect();
+    lines.push(((41.0, 41.0), (53.0, 53.0)));
+
+    let scale = size as f32 / SPAN;
     let mut out = vec![0u8; size * size * 4];
     for y in 0..size {
         for x in 0..size {
-            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-            let ring_distance = (((px - cx).powi(2) + (py - cy).powi(2)).sqrt() - radius).abs() - ring;
-            // Distance to the handle segment.
-            let (dx, dy) = (hx1 - hx0, hy1 - hy0);
-            let t = (((px - hx0) * dx + (py - hy0) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
-            let handle_distance = ((px - hx0 - t * dx).powi(2) + (py - hy0 - t * dy).powi(2)).sqrt() - handle;
-            let coverage = (0.5 - ring_distance.min(handle_distance)).clamp(0.0, 1.0);
+            let (px, py) = ((x as f32 + 0.5) / scale + START, (y as f32 + 0.5) / scale + START);
+            let distance = lines.iter().fold(f32::MAX, |nearest, &((x0, y0), (x1, y1))| {
+                let (dx, dy) = (x1 - x0, y1 - y0);
+                let t = (((px - x0) * dx + (py - y0) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+                nearest.min((px - x0 - t * dx).hypot(py - y0 - t * dy))
+            });
+            let coverage = (0.5 - (distance - HALF_STROKE) * scale).clamp(0.0, 1.0);
             let value = (coverage * 255.0).round() as u8;
             let i = (y * size + x) * 4;
             out[i..i + 4].copy_from_slice(&[value, value, value, value]);
