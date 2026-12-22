@@ -29,6 +29,7 @@ its Start menu shortcuts, its registry entries, and its settings, history and sa
 | `time in Tokyo`, `15:00 London to New York` | The time there, daylight saving time included |
 | `timer 10m`, `timer 1h 30m`, `timer` | A timer with an alarm; `timer` alone lists the running ones, Enter cancels |
 | `shut down`, `restart` | Asks first; a second Enter confirms |
+| `tutorial` | The introduction from the first launch again |
 | `Beeline settings` | Windows key on/off, Start with Windows, home currency, update check |
 
 Esc closes the panel. The tray icon has Open, Settings, Pause Windows key and Quit.

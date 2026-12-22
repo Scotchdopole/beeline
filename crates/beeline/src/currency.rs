@@ -122,6 +122,9 @@ impl App {
 
     /// Swap button or Tab: reverses the conversion. The new values fade in (240 ms).
     pub(crate) fn swap_conversion(&self) {
+        if self.tour_running() {
+            return;
+        }
         let Some(swapped) = self.currency.borrow().swapped.clone() else { return };
         let Some(ui) = self.ui.upgrade() else { return };
         self.log(&format!("swapped to {swapped}"));

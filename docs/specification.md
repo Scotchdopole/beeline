@@ -61,6 +61,13 @@ Not in v1: files, folders, web search, other system commands.
 - At the end: a tray notification and the alarm sound set in Windows, once.
 - Kept while Beeline runs, not written to disk: quitting Beeline or restarting the PC ends them.
 
+### Introduction
+
+- Shown the first time Beeline opens, until it was on screen for three seconds or was skipped; `tour_seen` in Beeline's settings file remembers it. "How to use Beeline" (or `tutorial`) in the search shows it again.
+- Six steps: the keys, search, calculator, conversions, timers and power, settings. The panel types examples into its own field and shows the real results; a caption at the bottom explains them.
+- Enter or → goes on, ← back, Esc skips. Nothing shown in it can be opened, copied, started or shut down.
+- With Windows' animations off, examples appear at once and the key doesn't move.
+
 ## 5. Calculator
 
 Recognized when the input is a valid expression containing at least one operator or function (a lone number is not a calculation).

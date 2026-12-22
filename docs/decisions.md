@@ -362,3 +362,16 @@ Windows. It is GPL-3.0, so only the approach was looked at; no code was taken.
   don't. A sleeping PC isn't woken: the timer rings within 30 s after it wakes. (Sleep not tested.)
 - **Sound:** the sound event `Notification.Looping.Alarm` through `PlaySoundW`, on its own thread, so the user's choice
   in Windows applies. The notification itself is silent to avoid two sounds.
+
+---
+
+## ADR-013 — The introduction runs in the panel itself
+
+**Status:** accepted (2026-12-22, requested by the owner)
+
+- The search panel demonstrates itself instead of a separate window with pictures: what is shown is what the user gets, and
+  it can't go out of date. Fixed height per step, so the caption and buttons don't move while examples change.
+- The best result only: what else an example finds depends on the PC.
+- **Fixed along the way:** hiding the window at the start deactivated it, and the close queued for that closed the panel
+  that opened right after (0.2 s after every start without `--background`, also in 0.1.0). Losing the focus now only
+  counts while the panel is open.

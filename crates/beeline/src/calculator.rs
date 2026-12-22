@@ -64,7 +64,7 @@ impl App {
     /// Tab or the calculator button: expands the panel into the calculator view.
     pub(crate) fn open_calculator(self: &Rc<Self>) {
         let Some(ui) = self.ui.upgrade() else { return };
-        if self.calc.borrow().answer.is_none() {
+        if self.calc.borrow().answer.is_none() || self.tour_running() {
             return;
         }
         let expression = ui.get_query();

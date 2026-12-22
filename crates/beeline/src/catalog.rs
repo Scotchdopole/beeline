@@ -16,6 +16,8 @@ pub enum Target {
     Settings { uri: &'static str, glyph: char },
     /// Beeline's own settings view.
     BeelineSettings,
+    /// The introduction shown on the first launch.
+    Tour,
     /// Shuts down or restarts the PC, after a second Enter.
     Power(PowerAction),
 }
@@ -29,7 +31,7 @@ impl Target {
     pub fn icon_id(&self) -> &str {
         match self {
             Self::App { id, .. } => id,
-            Self::Settings { .. } | Self::BeelineSettings | Self::Power(_) => SETTINGS_APP_ID,
+            Self::Settings { .. } | Self::BeelineSettings | Self::Tour | Self::Power(_) => SETTINGS_APP_ID,
         }
     }
 }
@@ -78,6 +80,16 @@ impl Catalog {
             kind: Kind::Setting,
         });
         targets.push(Target::BeelineSettings);
+        items.push(Item {
+            id: "beeline:tour".into(),
+            name: "How to use Beeline".into(),
+            keywords: ["help", "tutorial", "introduction", "tour", "guide", "beeline help", "getting started"]
+                .iter()
+                .map(|k| (*k).to_owned())
+                .collect(),
+            kind: Kind::Setting,
+        });
+        targets.push(Target::Tour);
         for (id, name, keywords, action) in POWER {
             items.push(Item {
                 id: (*id).into(),
@@ -109,7 +121,7 @@ mod tests {
             can_elevate: true,
         }];
         let catalog = Catalog::new(&apps);
-        assert_eq!(catalog.index.len(), 1 + SETTINGS_PAGES.len() + 1 + POWER.len());
+        assert_eq!(catalog.index.len(), 1 + SETTINGS_PAGES.len() + 2 + POWER.len());
         assert_eq!(catalog.targets.len(), catalog.index.len());
         let found = catalog.index.search("term", &beeline_search::History::default(), 0, 6);
         assert_eq!(found.first().map(|&i| catalog.targets[i].can_elevate()), Some(true));
@@ -121,6 +133,9 @@ mod tests {
             let found = catalog.index.search(query, &beeline_search::History::default(), 0, 6);
             found.first().map(|&i| catalog.targets[i].clone())
         };
+        for query in ["help", "tutorial", "how to"] {
+            assert_eq!(first(query), Some(Target::Tour), "{query}");
+        }
         for query in ["shutdown", "shut down", "shutdown pc", "power off"] {
             assert_eq!(first(query), Some(Target::Power(PowerAction::ShutDown)), "{query}");
         }

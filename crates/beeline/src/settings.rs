@@ -16,6 +16,7 @@ impl App {
             self.show(false);
         }
         let Some(ui) = self.ui.upgrade() else { return };
+        self.stop_tour();
         if self.calc.borrow().open {
             self.reset_calculator(&ui);
         }

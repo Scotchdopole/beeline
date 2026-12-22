@@ -21,6 +21,11 @@ pub const fn conversion_height() -> f32 {
     FIELD + DIVIDER + CONVERSION
 }
 
+/// The tour's caption at the bottom of the panel.
+pub const TOUR_CAPTION: f32 = 84.0;
+/// The tour's first step: the search field and the keys that open Beeline.
+pub const TOUR_KEYS: f32 = FIELD + DIVIDER + 120.0;
+
 // Settings view: header, four 64 px rows in the list inset, footer.
 const SETTING_ROW: f32 = 64.0;
 const SETTINGS_FOOTER: f32 = 40.0;

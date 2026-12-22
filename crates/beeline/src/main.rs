@@ -32,6 +32,7 @@ mod rates;
 mod settings;
 mod text;
 mod timers;
+mod tour;
 mod uninstall;
 mod updates;
 
@@ -58,6 +59,7 @@ use indexer::{Indexer, Update};
 use power::Confirming;
 use rates::RatesService;
 use timers::Timers;
+use tour::Tour;
 use updates::UpdateService;
 
 /// Code generated from `ui/*.slint`; it is not held to this crate's lints.
@@ -171,6 +173,7 @@ fn run() -> Result<(), slint::PlatformError> {
         results: RefCell::new(Vec::new()),
         confirming: Cell::new(None),
         timers: RefCell::new(Timers::default()),
+        tour: RefCell::new(Tour::default()),
         calc: RefCell::new(Calculator::default()),
         currency: RefCell::new(CurrencyState::default()),
         config: RefCell::new(config.clone()),
@@ -188,6 +191,9 @@ fn run() -> Result<(), slint::PlatformError> {
     ui.on_move_selection(|delta| with_app(|app| app.move_selection(delta)));
     ui.on_activate(|index, elevated| with_app(|app| app.activate(index, elevated)));
     ui.on_dismiss(|| with_app(|app| app.dismiss()));
+    ui.on_tour_next(|| with_app(|app| app.tour_next()));
+    ui.on_tour_previous(|| with_app(|app| app.tour_previous()));
+    ui.on_tour_end(|| with_app(|app| app.end_tour()));
     ui.on_open_calculator(|| with_app(|app| app.open_calculator()));
     ui.on_swap(|| with_app(|app| app.swap_conversion()));
     ui.on_settings_back(|| with_app(|app| app.settings_back()));
@@ -244,6 +250,7 @@ struct App {
     /// "Shut down" or "Restart" waits for the second Enter.
     confirming: Cell<Option<Confirming>>,
     timers: RefCell<Timers>,
+    tour: RefCell<Tour>,
     calc: RefCell<Calculator>,
     currency: RefCell<CurrencyState>,
     /// The settings (`config.toml`).
@@ -330,15 +337,21 @@ impl App {
         self.check_autostart();
 
         if open_now {
-            self.show(false);
+            self.open(false);
         }
     }
 
     /// Takes over the content window: styles it, adds the backdrop, hides both.
     fn attach_host(&self, ui: &SearchPanel) -> Result<PanelHost, beeline_platform::PlatformError> {
         let on_deactivate = || {
-            // Runs inside the window procedure: defer the close to the event loop.
-            slint::Timer::single_shot(Duration::ZERO, || with_app(|app| app.close()));
+            // Hiding the window at the start deactivates it too. Closing for that would
+            // close the panel that opens right after.
+            with_app(|app| {
+                if app.state.get() == State::Open {
+                    // Runs inside the window procedure: defer the close to the event loop.
+                    slint::Timer::single_shot(Duration::ZERO, || with_app(|app| app.close()));
+                }
+            });
         };
         // The Windows key while the panel has the keyboard (the hook isn't called then).
         let on_win_tap = || {
@@ -379,11 +392,19 @@ impl App {
     fn trigger(self: &Rc<Self>, trigger: Trigger) {
         match trigger {
             Trigger::WinKey | Trigger::Hotkey if self.state.get() == State::Open => self.close(),
-            Trigger::WinKey | Trigger::Hotkey => self.show(true),
-            Trigger::Open => self.show(false),
+            Trigger::WinKey | Trigger::Hotkey => self.open(true),
+            Trigger::Open => self.open(false),
             Trigger::Settings => self.open_settings_view(),
             Trigger::WinKeyPaused(paused) => self.winkey_changed(!paused),
             Trigger::Quit => self.quit(),
+        }
+    }
+
+    /// Opens the panel, with the introduction until it has been seen once.
+    fn open(self: &Rc<Self>, from_key: bool) {
+        self.show(from_key);
+        if !self.config.borrow().tour_seen {
+            self.start_tour();
         }
     }
 
@@ -402,6 +423,7 @@ impl App {
         }
         // Cancels a close that is still animating.
         self.generation.set(self.generation.get() + 1);
+        self.stop_tour();
         ui.set_query(SharedString::new());
         ui.set_results(ModelRc::default());
         ui.set_selected(0);
@@ -484,6 +506,7 @@ impl App {
         if let Some(ui) = self.ui.upgrade() {
             // Settle unseen: the next open starts 4 px lower and 64 px tall.
             ui.set_lifted(true);
+            self.stop_tour();
             ui.set_settings_open(false);
             // No text field keeps the focus while hidden: its cursor would keep blinking (2 wake-ups a second).
             ui.invoke_release_focus();
@@ -528,6 +551,7 @@ impl App {
                     && let Some(ui) = self.ui.upgrade()
                     && ui.get_notice_title().is_empty()
                     && !ui.get_settings_open()
+                    && !self.tour_running()
                 {
                     self.update(&ui.get_query());
                 }
@@ -555,6 +579,8 @@ impl App {
             Target::Settings { glyph, .. } => SharedString::from(glyph.to_string()),
             // The gear of the Settings app.
             Target::BeelineSettings => SharedString::from("\u{E713}"),
+            // A question mark.
+            Target::Tour => SharedString::from("\u{E897}"),
             Target::Power(PowerAction::ShutDown) => SharedString::from("\u{E7E8}"),
             Target::Power(PowerAction::Restart) => SharedString::from("\u{E777}"),
             Target::App { .. } => SharedString::new(),
@@ -564,7 +590,7 @@ impl App {
             name: item.name.as_str().into(),
             detail: match target {
                 Target::Settings { .. } => text::SETTINGS_DETAIL.into(),
-                Target::BeelineSettings => text::BEELINE_DETAIL.into(),
+                Target::BeelineSettings | Target::Tour => text::BEELINE_DETAIL.into(),
                 Target::Power(_) => text::POWER_DETAIL.into(),
                 Target::App { .. } => SharedString::new(),
             },
@@ -599,6 +625,11 @@ impl App {
     /// `exit`: the back-to-search easing.
     fn set_height(&self, height: f32, duration_ms: u32, exit: bool) {
         let Some(ui) = self.ui.upgrade() else { return };
+        let height = match self.tour_height() {
+            Some(fixed) if fixed == ui.get_panel_height() => return,
+            Some(fixed) => fixed,
+            None => height,
+        };
         let growing = height >= ui.get_panel_height();
         ui.set_height_duration(i64::from(duration_ms));
         ui.set_height_exit(exit);
@@ -676,7 +707,7 @@ impl App {
         }
         let found = {
             let catalog = self.catalog.borrow();
-            catalog.index.search(query, &self.history.borrow(), now(), layout::MAX_RESULTS)
+            catalog.index.search(query, &self.history.borrow(), now(), self.result_limit())
         };
         let message = if query.trim().is_empty() || !found.is_empty() { String::new() } else { text::no_match(query.trim()) };
         *self.results.borrow_mut() = found;
@@ -699,6 +730,9 @@ impl App {
     }
 
     fn activate(self: &Rc<Self>, index: i32, elevated: bool) {
+        if self.tour_running() {
+            return;
+        }
         if let Some(confirming) = self.confirming.get() {
             self.confirm_power(confirming);
             return;
@@ -738,6 +772,10 @@ impl App {
             self.open_settings_view();
             return;
         }
+        if target == Target::Tour {
+            self.start_tour();
+            return;
+        }
 
         self.log(&format!("opening {name}{}", if elevated { " as administrator" } else { "" }));
         let failed = {
@@ -751,7 +789,7 @@ impl App {
                 Ok(com) => match &target {
                     Target::App { id, .. } => open_app(&com, id, elevated),
                     Target::Settings { uri, .. } => open_settings(&com, uri),
-                    Target::BeelineSettings | Target::Power(_) => Ok(()),
+                    Target::BeelineSettings | Target::Tour | Target::Power(_) => Ok(()),
                 },
                 Err(_) => Err(LaunchError::Failed),
             };

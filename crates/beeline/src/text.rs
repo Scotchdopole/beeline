@@ -101,6 +101,24 @@ fn length(seconds: u64) -> String {
         .join(" ")
 }
 
+/// The introduction: title and explanation of each step.
+pub const TOUR: [(&str, &str); 6] = [
+    ("Tap the Windows key", "Beeline opens, wherever you are. Another tap or Esc closes it. Shortcuts like Win+E keep working."),
+    ("Type a few letters, press Enter", "Opens apps and Windows settings. Ctrl+Shift+Enter opens an app as administrator."),
+    ("Calculate as you type", "Enter copies the answer. Tab opens the calculator with its history."),
+    ("Convert money, units and time", "Lengths, weights, data, temperatures, time zones, hex and more. Tab swaps the direction."),
+    ("Set a timer, restart or shut down", "Type timer to see what is running. Restarting asks for a second Enter first."),
+    ("Make it yours", "Start with Windows, home currency and more. For this introduction again, type tutorial."),
+];
+
+/// The first step while the Windows key is left to Windows.
+pub const TOUR_WITHOUT_WINKEY: (&str, &str) =
+    ("Press Alt+Space", "Beeline opens, wherever you are. The same keys or Esc close it.");
+
+pub fn tour_progress(step: usize, steps: usize) -> String {
+    format!("{step} of {steps}")
+}
+
 /// Asks for the second Enter: title and explanation.
 pub fn power_question(action: PowerAction) -> (&'static str, &'static str) {
     let title = match action {
