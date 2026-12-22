@@ -5,7 +5,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::Foundation::HWND;
 
 use crate::backdrop::Backdrop;
-use crate::window::{self, DeactivateWatch};
+use crate::window::{self, ContentSubclass};
 use crate::PlatformError;
 
 /// Panel measurements in logical pixels (see `docs/design-system.md`).
@@ -39,7 +39,7 @@ pub struct PanelHost {
     geometry: PanelGeometry,
     scale: f32,
     backdrop: Option<Backdrop>,
-    _deactivate: Option<DeactivateWatch>,
+    _subclass: Option<ContentSubclass>,
 }
 
 impl PanelHost {
@@ -48,13 +48,15 @@ impl PanelHost {
     /// `live_backdrop` asks for the blurred backdrop; if Windows can't provide it,
     /// the host carries on without one and [`has_backdrop`](Self::has_backdrop)
     /// reports `false`, so the caller paints a solid panel instead.
-    /// `on_deactivate` runs (on the UI thread) whenever the panel loses focus.
+    /// `on_deactivate` runs (on the UI thread) whenever the panel loses focus, and
+    /// `on_win_tap` when the Windows key is tapped while the panel has the keyboard.
     pub fn attach(
         content: &impl HasWindowHandle,
         geometry: PanelGeometry,
         scale: f32,
         live_backdrop: bool,
         on_deactivate: impl Fn() + 'static,
+        on_win_tap: impl Fn() + 'static,
     ) -> Result<Self, PlatformError> {
         let handle = content.window_handle().map_err(|_| PlatformError::NoWindow)?;
         let RawWindowHandle::Win32(raw) = handle.as_raw() else {
@@ -63,8 +65,8 @@ impl PanelHost {
         let content = HWND(raw.hwnd.get() as *mut _);
         window::style_content(content);
         let backdrop = if live_backdrop { Backdrop::create(content, geometry, scale).ok() } else { None };
-        let deactivate = DeactivateWatch::install(content, Box::new(on_deactivate));
-        Ok(Self { content, geometry, scale, backdrop, _deactivate: deactivate })
+        let subclass = ContentSubclass::install(content, Box::new(on_deactivate), Box::new(on_win_tap));
+        Ok(Self { content, geometry, scale, backdrop, _subclass: subclass })
     }
 
     pub fn has_backdrop(&self) -> bool {

@@ -14,6 +14,9 @@ export struct ResultRow {
     icon: image,
     has-icon: bool,
     initial: string,
+    // Settings pages: their pictogram (one Segoe Fluent Icons character),
+    // drawn in a tile in place of an icon. Empty for apps.
+    glyph: string,
     can-elevate: bool,
 }
 
@@ -206,13 +209,25 @@ component ResultItem inherits Rectangle {
 
         VerticalLayout {
             alignment: center;
-            if root.entry.has-icon: Image {
+            if root.entry.glyph != "": Rectangle {
+                width: Theme.icon-size;
+                height: Theme.icon-size;
+                border-radius: 7px;
+                background: Theme.fill-icon;
+                Text {
+                    text: root.entry.glyph;
+                    font-family: Theme.font-icons;
+                    font-size: 16px;
+                    color: root.selected ? #ffffff : Theme.text-secondary;
+                }
+            }
+            if root.entry.glyph == "" && root.entry.has-icon: Image {
                 width: Theme.icon-size;
                 height: Theme.icon-size;
                 source: root.entry.icon;
                 image-fit: contain;
             }
-            if !root.entry.has-icon: Rectangle {
+            if root.entry.glyph == "" && !root.entry.has-icon: Rectangle {
                 width: Theme.icon-size;
                 height: Theme.icon-size;
                 border-radius: 7px;

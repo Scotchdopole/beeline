@@ -225,8 +225,12 @@ impl App {
             // Runs inside the window procedure: defer the close to the event loop.
             slint::Timer::single_shot(Duration::ZERO, || with_app(|app| app.close()));
         };
+        // The Windows key while the panel has the keyboard (the hook isn't called then).
+        let on_win_tap = || {
+            slint::Timer::single_shot(Duration::ZERO, || with_app(|app| app.trigger(Trigger::WinKey)));
+        };
         let scale = ui.window().scale_factor();
-        let host = match PanelHost::attach(&handle, GEOMETRY, scale, self.prefs.transparency, on_deactivate) {
+        let host = match PanelHost::attach(&handle, GEOMETRY, scale, self.prefs.transparency, on_deactivate, on_win_tap) {
             Ok(host) => host,
             Err(error) => {
                 eprintln!("{}: {error}", text::CANT_START);
@@ -394,13 +398,19 @@ impl App {
     fn row(&self, catalog: &Catalog, position: usize) -> Option<ResultRow> {
         let item = catalog.index.items().get(position)?;
         let target = catalog.targets.get(position)?;
-        let icon = self.icons.borrow().get(target.icon_id()).cloned();
+        // Settings pages show their pictogram instead of the Settings app's icon.
+        let glyph = match target {
+            Target::Settings { glyph, .. } => SharedString::from(glyph.to_string()),
+            Target::App { .. } => SharedString::new(),
+        };
+        let icon = if glyph.is_empty() { self.icons.borrow().get(target.icon_id()).cloned() } else { None };
         Some(ResultRow {
             name: item.name.as_str().into(),
             detail: if matches!(target, Target::Settings { .. }) { text::SETTINGS_DETAIL.into() } else { SharedString::new() },
             has_icon: icon.is_some(),
             icon: icon.unwrap_or_default(),
             initial: item.name.chars().next().map(String::from).unwrap_or_default().into(),
+            glyph,
             can_elevate: target.can_elevate(),
         })
     }
@@ -508,7 +518,7 @@ impl App {
             let result = match ComApartment::new() {
                 Ok(com) => match &target {
                     Target::App { id, .. } => open_app(&com, id, elevated),
-                    Target::Settings { uri } => open_settings(&com, uri),
+                    Target::Settings { uri, .. } => open_settings(&com, uri),
                 },
                 Err(_) => Err(LaunchError::Failed),
             };

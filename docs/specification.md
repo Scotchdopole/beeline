@@ -87,7 +87,7 @@ UI: inline result + copy (Enter copies; the answer reads "Copied"), and a **calc
 - **No color accent**: selection, focus and highlights use white/neutral tones only.
 - Font: **Segoe UI Variable** (Windows 11 system font, not bundled), Display / Text / Small optical sizes.
 - **Window corner radius 24 px**, larger than the native 8 px, so Beeline draws its own rounded backdrop and shadow (ADR-006); nested radii scale down from it.
-- **Real app icons** in results (extracted via the Shell, cached); Settings pages use the Settings app's icon.
+- **Real app icons** in results (extracted via the Shell, cached); Settings pages show the pictogram Windows Settings uses for that page (Segoe Fluent Icons, a system font), white in a neutral tile.
 - Motion: opening 300 ms, closing 180 ms, calculator expand 400 ms; typing and keyboard selection are instant; respects the Windows "Animation effects" (reduced motion) setting.
 - English UI only; strings kept in one place.
 - Design work uses the `/frontend-design` skill throughout.

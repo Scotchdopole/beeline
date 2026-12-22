@@ -11,8 +11,8 @@ use crate::data::AppRecord;
 pub enum Target {
     /// An app from the Start menu's list, by its AppUserModelID.
     App { id: String, can_elevate: bool },
-    /// A built-in `ms-settings:` page.
-    Settings { uri: &'static str },
+    /// A built-in `ms-settings:` page, shown with its Windows pictogram.
+    Settings { uri: &'static str, glyph: char },
 }
 
 impl Target {
@@ -50,7 +50,7 @@ impl Catalog {
                 keywords: page.keywords.iter().map(|k| (*k).to_owned()).collect(),
                 kind: Kind::Setting,
             });
-            targets.push(Target::Settings { uri: page.uri });
+            targets.push(Target::Settings { uri: page.uri, glyph: page.glyph });
         }
         Self { index: Index::new(items), targets }
     }

@@ -172,7 +172,9 @@ pub fn app_icon(_com: &ComApartment, id: &str, size: u32) -> Option<IconPixels> 
     }
 }
 
-/// Copies a 32-bit bitmap into premultiplied RGBA, top row first.
+/// Copies a 32-bit bitmap into premultiplied RGBA, top row first. The shell's icon
+/// bitmaps carry straight (not premultiplied) alpha; treating them as premultiplied
+/// leaves a light fringe around every soft edge.
 fn bitmap_pixels(bitmap: HBITMAP) -> Option<IconPixels> {
     let mut info = BITMAP::default();
     // SAFETY: `info` is a correctly sized BITMAP out-parameter.
@@ -212,11 +214,21 @@ fn bitmap_pixels(bitmap: HBITMAP) -> Option<IconPixels> {
     let has_alpha = bgra.as_chunks::<4>().0.iter().any(|p| p[3] != 0);
     for pixel in bgra.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
-        if !has_alpha {
+        if has_alpha {
+            premultiply(pixel);
+        } else {
             pixel[3] = 255;
         }
     }
     Some(IconPixels { width: width as u32, height: height as u32, rgba: bgra })
+}
+
+/// Scales the colour of one straight-alpha RGBA pixel by its alpha, rounding.
+fn premultiply(pixel: &mut [u8; 4]) {
+    let alpha = u16::from(pixel[3]);
+    for channel in &mut pixel[..3] {
+        *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+    }
 }
 
 /// Converts and frees a string the shell allocated with CoTaskMemAlloc.
@@ -230,5 +242,24 @@ fn take_string(text: PWSTR) -> Option<String> {
         let value = text.to_string().ok();
         CoTaskMemFree(Some(text.0 as *const _));
         value
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::premultiply;
+
+    #[test]
+    fn premultiplies_with_rounding() {
+        let cases = [
+            ([255, 255, 255, 255], [255, 255, 255, 255]),
+            ([255, 255, 255, 0], [0, 0, 0, 0]),
+            ([255, 128, 0, 128], [128, 64, 0, 128]),
+            ([200, 100, 50, 51], [40, 20, 10, 51]),
+        ];
+        for (mut pixel, expected) in cases {
+            premultiply(&mut pixel);
+            assert_eq!(pixel, expected);
+        }
     }
 }

@@ -97,7 +97,7 @@ const MENU_PAUSE: u32 = 2;
 const MENU_QUIT: u32 = 3;
 
 /// dwExtraInfo marker on keys Beeline injects itself; the hook ignores them.
-const SELF_MARKER: usize = 0xBEE1_0001;
+pub(crate) const SELF_MARKER: usize = 0xBEE1_0001;
 /// An unassigned virtual key: "Win + this" keeps the Start menu closed.
 const MASK_VK: u16 = 0xE8;
 
@@ -254,6 +254,16 @@ fn remove_hook(hook: HHOOK) {
     // SAFETY: a hook installed by `install_hook` on this thread.
     unsafe {
         let _ = UnhookWindowsHookEx(hook);
+    }
+}
+
+/// Sends a press of the unassigned mask key, marked as our own input, so the
+/// Windows key currently held counts as a shortcut and doesn't open Start.
+pub(crate) fn inject_start_mask() {
+    let batch = [key_input(MASK_VK, false), key_input(MASK_VK, true)];
+    // SAFETY: a valid INPUT array.
+    unsafe {
+        SendInput(&batch, std::mem::size_of::<INPUT>() as i32);
     }
 }
 

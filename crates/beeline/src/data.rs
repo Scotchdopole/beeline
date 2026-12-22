@@ -103,8 +103,13 @@ impl Drop for HistoryWriter {
     }
 }
 
+/// Version of the stored pixels, part of each file name: raise it when they change
+/// so that icons cached by an older build are extracted again.
+/// 2: premultiplied correctly (version 1 kept the shell's straight alpha).
+const ICON_FORMAT: u32 = 2;
+
 fn icon_path(id: &str, size: u32) -> Option<PathBuf> {
-    Some(data_dir()?.join("icons").join(format!("{:016x}-{size}.png", fnv1a(id))))
+    Some(data_dir()?.join("icons").join(format!("{:016x}-{size}-v{ICON_FORMAT}.png", fnv1a(id))))
 }
 
 /// A stable hash for file names (std's hasher may change between Rust releases).
