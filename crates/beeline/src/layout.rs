@@ -21,6 +21,14 @@ pub const fn conversion_height() -> f32 {
     FIELD + DIVIDER + CONVERSION
 }
 
+// Settings view: header, three 64 px rows in the list inset, footer.
+const SETTING_ROW: f32 = 64.0;
+const SETTINGS_FOOTER: f32 = 40.0;
+
+pub const fn settings_height() -> f32 {
+    56.0 + DIVIDER + 2.0 * INSET + 3.0 * SETTING_ROW + 2.0 * GAP + DIVIDER + SETTINGS_FOOTER
+}
+
 // Calculator view.
 const CALC_HEADER: f32 = 56.0;
 const CALC_PADDING: f32 = 20.0;
@@ -73,5 +81,6 @@ mod tests {
         assert_eq!(calculator_height(true), 423.0);
         assert_eq!(WINDOW_MAX_HEIGHT, 423.0);
         assert_eq!(conversion_height(), 129.0);
+        assert_eq!(settings_height(), 310.0);
     }
 }

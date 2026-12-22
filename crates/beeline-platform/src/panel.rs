@@ -127,6 +127,33 @@ impl PanelHost {
         crate::clipboard::set_text(self.content, text)
     }
 
+    /// While the closed panel finishes its last frame: clicks go to the windows
+    /// underneath (a 1 px corner in the transparent margin stays ours, so Windows
+    /// still delivers the paint).
+    pub fn set_click_through(&self) {
+        window::set_region(self.content, 1, 1);
+        if let Some(backdrop) = &self.backdrop {
+            window::set_region(backdrop.hwnd(), 1, 1);
+        }
+    }
+
+    /// Display scale the windows were set up for.
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
+    /// Clicks below a panel of `height` logical px (and its shadow margin) go to the
+    /// windows underneath instead of closing Beeline. Call it before the panel grows
+    /// and after it has shrunk.
+    pub fn set_hit_height(&self, height: f32) {
+        let width = ((self.geometry.width + 2.0 * self.geometry.margin) * self.scale).round() as i32;
+        let height = ((height + 2.0 * self.geometry.margin) * self.scale).round() as i32;
+        window::set_region(self.content, width, height);
+        if let Some(backdrop) = &self.backdrop {
+            window::set_region(backdrop.hwnd(), width, height);
+        }
+    }
+
     /// Resizes the backdrop to a panel `height` (logical px).
     pub fn animate_height(&self, height: f32, motion: Motion) {
         if let Some(backdrop) = &self.backdrop {

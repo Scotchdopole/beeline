@@ -45,6 +45,10 @@ pub enum Trigger {
     Hotkey,
     /// The tray icon or a second copy of Beeline: show the panel.
     Open,
+    /// "Settings" in the tray menu.
+    Settings,
+    /// "Pause Windows key" in the tray menu was switched (`true`: paused).
+    WinKeyPaused(bool),
     /// "Quit" in the tray menu.
     Quit,
 }
@@ -54,6 +58,7 @@ pub enum Trigger {
 pub struct TrayText {
     pub tooltip: &'static str,
     pub open: &'static str,
+    pub settings: &'static str,
     pub pause: &'static str,
     pub quit: &'static str,
     /// Notification when Alt+Space can't be registered: title and body.
@@ -84,6 +89,8 @@ pub(crate) const WM_BEELINE_SHOW: u32 = WM_APP + 1;
 const WM_BEELINE_TAP: u32 = WM_APP + 2;
 const WM_BEELINE_TRAY: u32 = WM_APP + 3;
 const WM_BEELINE_STOP: u32 = WM_APP + 4;
+/// Pause (wparam 1) or resume (0) the Windows key.
+const WM_BEELINE_PAUSE: u32 = WM_APP + 5;
 
 const HOTKEY_ID: i32 = 1;
 const WATCHDOG_TIMER: usize = 1;
@@ -95,6 +102,7 @@ const WATCHDOG_MS: u32 = 30_000;
 const MENU_OPEN: u32 = 1;
 const MENU_PAUSE: u32 = 2;
 const MENU_QUIT: u32 = 3;
+const MENU_SETTINGS: u32 = 4;
 
 /// dwExtraInfo marker on keys Beeline injects itself; the hook ignores them.
 pub(crate) const SELF_MARKER: usize = 0xBEE1_0001;
@@ -109,11 +117,16 @@ static LISTENER_WINDOW: AtomicIsize = AtomicIsize::new(0);
 static TRIGGER_TICKS: AtomicI64 = AtomicI64::new(0);
 
 impl Listener {
-    pub fn start(text: TrayText, on_trigger: impl Fn(Trigger) + Send + 'static) -> Result<Self, PlatformError> {
+    /// `paused`: start with the Windows key left to Windows (the saved setting).
+    pub fn start(
+        text: TrayText,
+        paused: bool,
+        on_trigger: impl Fn(Trigger) + Send + 'static,
+    ) -> Result<Self, PlatformError> {
         let (ready, started) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("beeline-listener".into())
-            .spawn(move || run(text, Box::new(on_trigger), &ready))
+            .spawn(move || run(text, paused, Box::new(on_trigger), &ready))
             .map_err(|_| PlatformError::Thread)?;
         match started.recv() {
             Ok(Some((window, status))) => Ok(Self { window, thread: Some(thread), status }),
@@ -126,6 +139,19 @@ impl Listener {
 
     pub fn status(&self) -> ListenerStatus {
         self.status
+    }
+
+    /// Leaves the Windows key to Windows (`true`) or takes it back (`false`).
+    pub fn set_winkey_paused(&self, paused: bool) {
+        // SAFETY: posts to the listener's own window; if it is already gone the call just fails.
+        unsafe {
+            let _ = PostMessageW(
+                Some(HWND(self.window as *mut _)),
+                WM_BEELINE_PAUSE,
+                WPARAM(usize::from(paused)),
+                LPARAM(0),
+            );
+        }
     }
 }
 
@@ -174,7 +200,7 @@ struct State {
 
 type Ready = mpsc::Sender<Option<(isize, ListenerStatus)>>;
 
-fn run(text: TrayText, on_trigger: Box<dyn Fn(Trigger) + Send>, ready: &Ready) {
+fn run(text: TrayText, paused: bool, on_trigger: Box<dyn Fn(Trigger) + Send>, ready: &Ready) {
     let Some(window) = create_window() else {
         let _ = ready.send(None);
         return;
@@ -182,8 +208,9 @@ fn run(text: TrayText, on_trigger: Box<dyn Fn(Trigger) + Send>, ready: &Ready) {
     LISTENER_WINDOW.store(window.0 as isize, Ordering::Relaxed);
     // SAFETY: registering a well-known shell message name.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
-    let state = Box::new(State { on_trigger, text, hook: install_hook(), paused: false, icon: tray_icon(), taskbar_created });
-    let winkey = state.hook.is_some();
+    let hook = if paused { None } else { install_hook() };
+    let state = Box::new(State { on_trigger, text, hook, paused, icon: tray_icon(), taskbar_created });
+    let winkey = paused || state.hook.is_some();
     // SAFETY: the hotkey is registered for our own window and unregistered on WM_DESTROY.
     let hotkey = unsafe { RegisterHotKey(Some(window), HOTKEY_ID, MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32) }.is_ok();
     let state = Box::into_raw(state);
@@ -354,6 +381,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, wparam: WPARAM
                 state.hook = install_hook();
             }
         }
+        WM_BEELINE_PAUSE => set_paused(state, wparam.0 != 0),
         WM_BEELINE_STOP => {
             // SAFETY: destroying our own window on its own thread.
             unsafe {
@@ -395,6 +423,7 @@ fn show_menu(window: HWND, state: &mut State, at: POINT) {
     let chosen = unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
         let _ = AppendMenuW(menu, MF_STRING, MENU_OPEN as usize, &windows_core::HSTRING::from(state.text.open));
+        let _ = AppendMenuW(menu, MF_STRING, MENU_SETTINGS as usize, &windows_core::HSTRING::from(state.text.settings));
         let pause_flags = MF_STRING | if state.paused { MF_CHECKED } else { MF_UNCHECKED };
         let _ = AppendMenuW(menu, pause_flags, MENU_PAUSE as usize, &windows_core::HSTRING::from(state.text.pause));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
@@ -407,18 +436,25 @@ fn show_menu(window: HWND, state: &mut State, at: POINT) {
     };
     match chosen {
         MENU_OPEN => (state.on_trigger)(Trigger::Open),
+        MENU_SETTINGS => (state.on_trigger)(Trigger::Settings),
         MENU_PAUSE => {
-            state.paused = !state.paused;
-            if state.paused {
-                if let Some(hook) = state.hook.take() {
-                    remove_hook(hook);
-                }
-            } else {
-                state.hook = install_hook();
-            }
+            let paused = !state.paused;
+            set_paused(state, paused);
+            (state.on_trigger)(Trigger::WinKeyPaused(paused));
         }
         MENU_QUIT => (state.on_trigger)(Trigger::Quit),
         _ => {}
+    }
+}
+
+fn set_paused(state: &mut State, paused: bool) {
+    state.paused = paused;
+    if paused {
+        if let Some(hook) = state.hook.take() {
+            remove_hook(hook);
+        }
+    } else if state.hook.is_none() {
+        state.hook = install_hook();
     }
 }
 

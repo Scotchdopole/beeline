@@ -1,4 +1,5 @@
-//! What can be searched: the installed apps and the built-in Settings pages.
+//! What can be searched: the installed apps, the built-in Settings pages and
+//! Beeline's own settings.
 
 use beeline_platform::SETTINGS_APP_ID;
 use beeline_search::settings_pages::SETTINGS_PAGES;
@@ -13,6 +14,8 @@ pub enum Target {
     App { id: String, can_elevate: bool },
     /// A built-in `ms-settings:` page, shown with its Windows pictogram.
     Settings { uri: &'static str, glyph: char },
+    /// Beeline's own settings view.
+    BeelineSettings,
 }
 
 impl Target {
@@ -24,7 +27,7 @@ impl Target {
     pub fn icon_id(&self) -> &str {
         match self {
             Self::App { id, .. } => id,
-            Self::Settings { .. } => SETTINGS_APP_ID,
+            Self::Settings { .. } | Self::BeelineSettings => SETTINGS_APP_ID,
         }
     }
 }
@@ -52,6 +55,16 @@ impl Catalog {
             });
             targets.push(Target::Settings { uri: page.uri, glyph: page.glyph });
         }
+        items.push(Item {
+            id: "beeline:settings".into(),
+            name: "Beeline settings".into(),
+            keywords: ["beeline", "preferences", "options", "start with windows", "home currency", "windows key"]
+                .iter()
+                .map(|k| (*k).to_owned())
+                .collect(),
+            kind: Kind::Setting,
+        });
+        targets.push(Target::BeelineSettings);
         Self { index: Index::new(items), targets }
     }
 
@@ -74,11 +87,13 @@ mod tests {
             can_elevate: true,
         }];
         let catalog = Catalog::new(&apps);
-        assert_eq!(catalog.index.len(), 1 + SETTINGS_PAGES.len());
+        assert_eq!(catalog.index.len(), 1 + SETTINGS_PAGES.len() + 1);
         assert_eq!(catalog.targets.len(), catalog.index.len());
         let found = catalog.index.search("term", &beeline_search::History::default(), 0, 6);
         assert_eq!(found.first().map(|&i| catalog.targets[i].can_elevate()), Some(true));
         let display = catalog.position("settings:ms-settings:display");
         assert!(display.is_some_and(|i| catalog.targets[i].icon_id() == SETTINGS_APP_ID));
+        let own = catalog.index.search("beeline set", &beeline_search::History::default(), 0, 6);
+        assert_eq!(own.first().map(|&i| &catalog.targets[i]), Some(&Target::BeelineSettings));
     }
 }

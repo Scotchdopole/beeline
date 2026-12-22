@@ -1,10 +1,12 @@
 //! Beeline, a minimalist Windows 11 launcher.
 //!
-//! Phase 5 state: Beeline stays running in the background (tray icon, one copy
+//! Phase 6 state: Beeline stays running in the background (tray icon, one copy
 //! per user). A lone tap of the Windows key or Alt+Space opens the search panel,
 //! which finds installed apps and Settings pages and opens them, normally or as
 //! administrator, answers calculations (with a calculator view) and converts
-//! currencies with the European Central Bank's daily rates.
+//! currencies with the European Central Bank's daily rates. A settings view
+//! (tray menu > Settings) switches the Windows key, Start with Windows and the
+//! home currency; `config.toml` keeps them. Events go to a small log file.
 //!
 //! `--background` starts without opening the panel. Set `BEELINE_DEBUG_TIMING=1`
 //! to print timings to stdout.
@@ -16,11 +18,14 @@
 
 mod calculator;
 mod catalog;
+mod config;
 mod currency;
 mod data;
 mod indexer;
 mod layout;
+mod logfile;
 mod rates;
+mod settings;
 mod text;
 
 use std::cell::{Cell, RefCell};
@@ -40,6 +45,7 @@ use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, Shar
 
 use calculator::Calculator;
 use catalog::{Catalog, Target};
+use config::{Config, ConfigWriter};
 use currency::{CurrencyState, CurrencyView};
 use indexer::{Indexer, Update};
 use rates::RatesService;
@@ -73,6 +79,9 @@ const HEIGHT_MS: u32 = 200;
 /// Into the calculator view, and back.
 const EXPAND_MS: u32 = 400;
 const BACK_MS: u32 = 320;
+/// After closing, how long the invisible panel stays shown so Slint can finish its
+/// last frame (the 180 ms settle of the panel position, plus a frame).
+const HIDE_SETTLE_MS: u64 = 250;
 
 fn main() -> ExitCode {
     let Some(_instance) = SingleInstance::acquire() else {
@@ -113,6 +122,9 @@ fn on_ui(f: impl FnOnce(&Rc<App>) + Send + 'static) {
 }
 
 fn run() -> Result<(), slint::PlatformError> {
+    logfile::start();
+    let config = Config::load();
+    logfile::log(&format!("started, version {}", env!("CARGO_PKG_VERSION")));
     let open_now = !std::env::args().any(|arg| arg == "--background");
     let prefs = system_preferences();
     let ui = SearchPanel::new()?;
@@ -123,6 +135,8 @@ fn run() -> Result<(), slint::PlatformError> {
     let separators = number_separators();
     let number_format = NumberFormat::from_windows(&separators.decimal, &separators.group, &separators.grouping);
     ui.set_decimal_key(number_format.input_decimal().into());
+    ui.set_version(env!("CARGO_PKG_VERSION").into());
+    ui.set_winkey_on(config.windows_key);
 
     let app = Rc::new(App {
         ui: ui.as_weak(),
@@ -140,11 +154,15 @@ fn run() -> Result<(), slint::PlatformError> {
         results: RefCell::new(Vec::new()),
         calc: RefCell::new(Calculator::default()),
         currency: RefCell::new(CurrencyState::default()),
+        config: RefCell::new(config.clone()),
+        config_writer: ConfigWriter::start(),
+        autostart: Cell::new(false),
         rates: RefCell::new(None),
         state: Cell::new(State::Hidden),
         generation: Cell::new(0),
     });
     APP.with(|slot| *slot.borrow_mut() = Rc::downgrade(&app));
+    app.set_home_currency(&config.home_currency);
 
     ui.on_edited(|text: SharedString| with_app(|app| app.update(&text)));
     ui.on_move_selection(|delta| with_app(|app| app.move_selection(delta)));
@@ -152,6 +170,10 @@ fn run() -> Result<(), slint::PlatformError> {
     ui.on_dismiss(|| with_app(|app| app.close()));
     ui.on_open_calculator(|| with_app(|app| app.open_calculator()));
     ui.on_swap(|| with_app(|app| app.swap_currencies()));
+    ui.on_settings_back(|| with_app(|app| app.settings_back()));
+    ui.on_toggle_winkey(|| with_app(|app| app.toggle_winkey()));
+    ui.on_toggle_autostart(|| with_app(|app| app.toggle_autostart()));
+    ui.on_step_currency(|delta| with_app(|app| app.step_currency(delta)));
     ui.on_calc_edited(|text: SharedString| with_app(|app| app.calc_evaluate(&text)));
     ui.on_calc_insert(|piece, anchor, cursor| with_app_or(cursor, |app| app.calc_insert(&piece, anchor, cursor)));
     ui.on_calc_commit(|| with_app_or(0, |app| app.calc_commit()));
@@ -195,6 +217,11 @@ struct App {
     results: RefCell<Vec<usize>>,
     calc: RefCell<Calculator>,
     currency: RefCell<CurrencyState>,
+    /// The settings (`config.toml`).
+    config: RefCell<Config>,
+    config_writer: ConfigWriter,
+    /// Whether the sign-in entry exists (read on a worker thread).
+    autostart: Cell<bool>,
     rates: RefCell<Option<RatesService>>,
     state: Cell<State>,
     /// Bumped whenever a pending close must not finish (the panel reopened).
@@ -230,6 +257,50 @@ impl App {
             });
             return;
         }
+        let host = match self.attach_host(&ui) {
+            Ok(host) => host,
+            Err(error) => {
+                eprintln!("{}: {error}", text::CANT_START);
+                logfile::log(&format!("panel unavailable: {error}"));
+                let _ = slint::quit_event_loop();
+                return;
+            }
+        };
+        *self.host.borrow_mut() = Some(host);
+
+        let paused = !self.config.borrow().windows_key;
+        match Listener::start(text::TRAY, paused, |trigger| on_ui(move |app| app.trigger(trigger))) {
+            Ok(listener) => {
+                let status = listener.status();
+                let line =
+                    format!("listening: Windows key {}, Alt+Space {}, tray {}", status.winkey, status.hotkey, status.tray);
+                self.log(&line);
+                logfile::log(&line);
+                *self.listener.borrow_mut() = Some(listener);
+            }
+            Err(error) => {
+                let line = format!("listener unavailable: {error}");
+                self.log(&line);
+                logfile::log(&line);
+            }
+        }
+
+        let icon_size = (ICON_SIZE * ui.window().scale_factor()).round() as u32;
+        let indexer = Indexer::start(icon_size, |update| on_ui(move |app| app.apply(update)));
+        *self.indexer.borrow_mut() = indexer;
+
+        let rates = RatesService::start(|update| on_ui(move |app| app.apply_rates(update)));
+        *self.rates.borrow_mut() = rates;
+
+        self.check_autostart();
+
+        if open_now {
+            self.show(false);
+        }
+    }
+
+    /// Takes over the content window: styles it, adds the backdrop, hides both.
+    fn attach_host(&self, ui: &SearchPanel) -> Result<PanelHost, beeline_platform::PlatformError> {
         let on_deactivate = || {
             // Runs inside the window procedure: defer the close to the event loop.
             slint::Timer::single_shot(Duration::ZERO, || with_app(|app| app.close()));
@@ -239,44 +310,35 @@ impl App {
             slint::Timer::single_shot(Duration::ZERO, || with_app(|app| app.trigger(Trigger::WinKey)));
         };
         let scale = ui.window().scale_factor();
-        let host = match PanelHost::attach(&handle, GEOMETRY, scale, self.prefs.transparency, on_deactivate, on_win_tap) {
-            Ok(host) => host,
-            Err(error) => {
-                eprintln!("{}: {error}", text::CANT_START);
-                let _ = slint::quit_event_loop();
-                return;
-            }
-        };
-        if !host.has_backdrop() {
-            ui.set_solid(true);
-        }
+        let handle = ui.window().window_handle();
+        let host = PanelHost::attach(&handle, GEOMETRY, scale, self.prefs.transparency, on_deactivate, on_win_tap)?;
+        ui.set_solid(!self.prefs.transparency || !host.has_backdrop());
         host.hide();
         host.place_on_primary();
-        self.log(if host.has_backdrop() { "window ready, live backdrop" } else { "window ready, solid panel" });
-        *self.host.borrow_mut() = Some(host);
+        host.set_hit_height(GEOMETRY.min_height);
+        self.log(&format!(
+            "window ready at {:.0} % scale, {}",
+            scale * 100.0,
+            if host.has_backdrop() { "live backdrop" } else { "solid panel" }
+        ));
+        Ok(host)
+    }
 
-        match Listener::start(text::TRAY, |trigger| on_ui(move |app| app.trigger(trigger))) {
-            Ok(listener) => {
-                let status = listener.status();
-                self.log(&format!(
-                    "listening: Windows key {}, Alt+Space {}, tray {}",
-                    status.winkey, status.hotkey, status.tray
-                ));
-                *self.listener.borrow_mut() = Some(listener);
-            }
-            Err(error) => self.log(&format!("listener unavailable: {error}")),
+    /// The display scale changed since the windows were set up (Settings > Display):
+    /// sets them up again for the new scale while the panel is hidden.
+    fn refresh_scale(&self, ui: &SearchPanel) {
+        let scale = ui.window().scale_factor();
+        let stale = self.host.borrow().as_ref().is_some_and(|host| (host.scale() - scale).abs() > 0.001);
+        if !stale {
+            return;
         }
-
-        let icon_size = (ICON_SIZE * scale).round() as u32;
-        let indexer = Indexer::start(icon_size, |update| on_ui(move |app| app.apply(update)));
-        *self.indexer.borrow_mut() = indexer;
-
-        let rates = RatesService::start(|update| on_ui(move |app| app.apply_rates(update)));
-        *self.rates.borrow_mut() = rates;
-
-        if open_now {
-            self.show(false);
+        // The old host lets go of the window (subclass, backdrop) before the new one takes it.
+        drop(self.host.borrow_mut().take());
+        match self.attach_host(ui) {
+            Ok(host) => *self.host.borrow_mut() = Some(host),
+            Err(error) => logfile::log(&format!("panel unavailable after a scale change: {error}")),
         }
+        logfile::log(&format!("display scale now {:.0} %", scale * 100.0));
     }
 
     fn trigger(self: &Rc<Self>, trigger: Trigger) {
@@ -284,6 +346,8 @@ impl App {
             Trigger::WinKey | Trigger::Hotkey if self.state.get() == State::Open => self.close(),
             Trigger::WinKey | Trigger::Hotkey => self.show(true),
             Trigger::Open => self.show(false),
+            Trigger::Settings => self.open_settings_view(),
+            Trigger::WinKeyPaused(paused) => self.winkey_changed(!paused),
             Trigger::Quit => self.quit(),
         }
     }
@@ -292,6 +356,9 @@ impl App {
     /// `from_key`: opened by the Windows key or Alt+Space (for the timing log).
     fn show(self: &Rc<Self>, from_key: bool) {
         let Some(ui) = self.ui.upgrade() else { return };
+        if self.state.get() == State::Hidden {
+            self.refresh_scale(&ui);
+        }
         let host = self.host.borrow();
         let Some(host) = host.as_ref() else { return };
         if self.state.get() == State::Open {
@@ -306,6 +373,7 @@ impl App {
         ui.set_message(SharedString::new());
         ui.set_notice_title(SharedString::new());
         ui.set_notice_detail(SharedString::new());
+        ui.set_settings_open(false);
         ui.set_notice_offline(false);
         self.reset_calculator(&ui);
         ui.set_height_duration(0);
@@ -318,9 +386,11 @@ impl App {
 
         host.place_on_primary();
         host.animate_height(GEOMETRY.min_height, self.motion(0, EASE_STANDARD));
+        host.set_hit_height(GEOMETRY.min_height);
         let focused = host.show();
         ui.set_lifted(false);
         ui.set_open(true);
+        ui.invoke_focus_search(0);
         host.animate_visibility(true, self.motion(OPEN_MS, EASE_STANDARD));
         self.state.set(State::Open);
         if from_key {
@@ -352,12 +422,30 @@ impl App {
         if self.generation.get() != generation || self.state.get() != State::Closing {
             return;
         }
+        // The panel is invisible now (opacity 0) but its windows are still shown: clicks
+        // pass through at once, and the windows hide only after Slint has drawn the
+        // reset panel. Hidden with a frame still pending, Slint keeps waking the UI
+        // thread (~400 times a second) for a frame that can never be drawn.
         if let Some(host) = self.host.borrow().as_ref() {
-            host.hide();
+            host.set_click_through();
         }
+        let settle = if self.prefs.animations { HIDE_SETTLE_MS } else { 50 };
+        slint::Timer::single_shot(Duration::from_millis(settle), move || {
+            with_app(|app| {
+                if app.generation.get() == generation
+                    && app.state.get() == State::Hidden
+                    && let Some(host) = app.host.borrow().as_ref()
+                {
+                    host.hide();
+                }
+            });
+        });
         if let Some(ui) = self.ui.upgrade() {
-            // Settle while hidden: the next open starts 4 px lower and 64 px tall.
+            // Settle unseen: the next open starts 4 px lower and 64 px tall.
             ui.set_lifted(true);
+            ui.set_settings_open(false);
+            // No text field keeps the focus while hidden: its cursor would keep blinking (2 wake-ups a second).
+            ui.invoke_release_focus();
             self.reset_calculator(&ui);
             ui.set_height_duration(0);
             self.reset_currency(&ui);
@@ -369,6 +457,7 @@ impl App {
     }
 
     fn quit(&self) {
+        logfile::log("quit");
         if let Some(host) = self.host.borrow().as_ref() {
             host.hide();
         }
@@ -394,6 +483,7 @@ impl App {
                     && !self.calc.borrow().open
                     && let Some(ui) = self.ui.upgrade()
                     && ui.get_notice_title().is_empty()
+                    && !ui.get_settings_open()
                 {
                     self.update(&ui.get_query());
                 }
@@ -419,12 +509,18 @@ impl App {
         // Settings pages show their pictogram instead of the Settings app's icon.
         let glyph = match target {
             Target::Settings { glyph, .. } => SharedString::from(glyph.to_string()),
+            // The gear of the Settings app.
+            Target::BeelineSettings => SharedString::from("\u{E713}"),
             Target::App { .. } => SharedString::new(),
         };
         let icon = if glyph.is_empty() { self.icons.borrow().get(target.icon_id()).cloned() } else { None };
         Some(ResultRow {
             name: item.name.as_str().into(),
-            detail: if matches!(target, Target::Settings { .. }) { text::SETTINGS_DETAIL.into() } else { SharedString::new() },
+            detail: match target {
+                Target::Settings { .. } => text::SETTINGS_DETAIL.into(),
+                Target::BeelineSettings => text::BEELINE_DETAIL.into(),
+                Target::App { .. } => SharedString::new(),
+            },
             has_icon: icon.is_some(),
             icon: icon.unwrap_or_default(),
             initial: item.name.chars().next().map(String::from).unwrap_or_default().into(),
@@ -451,11 +547,30 @@ impl App {
     /// `exit`: the back-to-search easing.
     fn set_height(&self, height: f32, duration_ms: u32, exit: bool) {
         let Some(ui) = self.ui.upgrade() else { return };
+        let growing = height >= ui.get_panel_height();
         ui.set_height_duration(i64::from(duration_ms));
         ui.set_height_exit(exit);
         ui.set_panel_height(height);
         if let Some(host) = self.host.borrow().as_ref() {
-            host.animate_height(height, self.motion(duration_ms, if exit { EASE_BACK } else { EASE_STANDARD }));
+            let motion = self.motion(duration_ms, if exit { EASE_BACK } else { EASE_STANDARD });
+            host.animate_height(height, motion);
+            // Clicks below the panel reach the windows underneath: the hit area
+            // grows before the panel does and shrinks once it has.
+            if growing || motion.duration_ms == 0 {
+                host.set_hit_height(height);
+            } else {
+                slint::Timer::single_shot(Duration::from_millis(u64::from(motion.duration_ms)), move || {
+                    with_app(|app| {
+                        let current = app.ui.upgrade().map(|ui| ui.get_panel_height());
+                        if current == Some(height)
+                            && app.state.get() == State::Open
+                            && let Some(host) = app.host.borrow().as_ref()
+                        {
+                            host.set_hit_height(height);
+                        }
+                    });
+                });
+            }
         }
     }
 
@@ -550,6 +665,10 @@ impl App {
             history.record(&query, &id, now());
             self.history_writer.save(history.clone());
         }
+        if target == Target::BeelineSettings {
+            self.open_settings_view();
+            return;
+        }
 
         self.log(&format!("opening {name}{}", if elevated { " as administrator" } else { "" }));
         let failed = {
@@ -563,6 +682,7 @@ impl App {
                 Ok(com) => match &target {
                     Target::App { id, .. } => open_app(&com, id, elevated),
                     Target::Settings { uri, .. } => open_settings(&com, uri),
+                    Target::BeelineSettings => Ok(()),
                 },
                 Err(_) => Err(LaunchError::Failed),
             };
@@ -582,6 +702,7 @@ impl App {
     /// explanation, and asks for a fresh app list.
     fn launch_failed(self: &Rc<Self>, query: &str, id: &str) {
         self.log("couldn't open it");
+        logfile::log("an app couldn't be opened");
         if let Some(indexer) = self.indexer.borrow().as_ref() {
             indexer.refresh();
         }

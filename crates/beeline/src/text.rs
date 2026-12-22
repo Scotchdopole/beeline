@@ -5,6 +5,7 @@ use beeline_platform::TrayText;
 pub const TRAY: TrayText = TrayText {
     tooltip: "Beeline",
     open: "Open Beeline",
+    settings: "Settings",
     pause: "Pause Windows key",
     quit: "Quit Beeline",
     hotkey_taken: ("Alt+Space is taken", "Another app uses Alt+Space. Beeline still opens with the Windows key."),
@@ -56,3 +57,8 @@ pub const RATES_LOADING: &str = "Loading rates";
 /// No rates saved yet and no connection.
 pub const RATES_UNAVAILABLE: &str = "Exchange rates aren\u{2019}t available yet";
 pub const RATES_UNAVAILABLE_DETAIL: &str = "Connect to the internet and Beeline loads them automatically.";
+
+/// Second line of the "Beeline settings" result.
+pub const BEELINE_DETAIL: &str = "Beeline";
+/// Settings view footer, when the sign-in entry couldn't be changed.
+pub const AUTOSTART_FAILED: &str = "Windows didn\u{2019}t accept the change. Try again, or check Startup apps in Settings.";

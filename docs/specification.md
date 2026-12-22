@@ -76,7 +76,7 @@ UI: inline result + copy (Enter copies; the answer reads "Copied"), and a **calc
 | Provider | **Frankfurter** (European Central Bank reference rates): free, no API key, ~30 major currencies, updated on ECB working days |
 | Fetching | At most once per day, on a background thread; cached in `rates.json`. A failed download is retried when the panel opens, at most every 15 minutes |
 | Staleness | The row under the field shows the rate date ("European Central Bank rate from 21 Dec 2026"); after a failed download saved rates read "Offline. Using saved rates from …" |
-| Home currency | **EUR** (fixed in Phase 5; the setting comes with the settings window) |
+| Home currency | **EUR** by default; any of the 30 currencies in Beeline settings |
 | Query forms | `10 CZK to USD`, `10 czk in usd`, `10czk usd`, `10 € to $`, `£5 in Kč`, `10 USD` (→ home currency). Codes in any case; symbols before or after the amount: € $ (USD) £ ¥ (JPY) ₹ ₩ ₺ ₪ ₱ R$, Kč/kc, zł/zl, Ft, lei (`kr` is ambiguous and not accepted). `.` or `,` as decimal point. A query in the home currency without a target (`10 EUR`) is a normal search. |
 | Display | The answer sits at the end of the field (`= 0,44 USD`, regional format, the target currency's decimals; JPY, KRW, ISK none). The result list is replaced by one row: the rate (`1 CZK = 0,04372 USD`, 4 significant digits), its source and date, and **Swap** |
 | Keys | Enter copies the converted amount (number only, regional decimal point, no grouping); Tab swaps |
@@ -96,16 +96,20 @@ UI: inline result + copy (Enter copies; the answer reads "Copied"), and a **calc
 
 ## 8. Settings, startup, tray
 
-- Tray icon: open Beeline, settings, pause Win-key takeover, quit.
-- Small built-in settings view, backed by a human-readable `config.toml` in `%APPDATA%\Beeline\`.
+- Tray icon: Open Beeline, Settings, Pause Windows key (the same switch as in settings), Quit.
+- **Beeline settings** view inside the panel (tray menu, or search "Beeline settings"), styled like the calculator view: back button, three rows, footer with the version and "Made with Slint". ↑↓ (or Tab) move between rows, Space/Enter switch, ←→ change the currency, Esc goes back.
+  - *Open with the Windows key* (on by default; Alt+Space always works).
+  - *Start with Windows* (off by default).
+  - *Home currency* (EUR by default).
+- Settings are kept in a human-readable `config.toml` in `%APPDATA%\Beeline\`.
 - **Start with Windows** (optional, off until enabled): per-user `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` entry, removed when disabled.
 - Single instance: launching Beeline again just shows the panel.
-- Caches (index, icons, rates, launch history, logs) in `%LOCALAPPDATA%\Beeline\`.
+- Caches (index, icons, rates, launch history, logs) in `%LOCALAPPDATA%\Beeline\`. The log records events only (start, downloads, settings changes, failures), never what was typed.
 
 ## 9. Distribution
 
 - Open source on GitHub; per-user installer published on GitHub Releases.
-- **Update notice only** (no self-update): at most one check per day against GitHub Releases; can be turned off.
+- **Update notice only** (no self-update): at most one check per day against GitHub Releases; can be turned off. Built in Phase 7, together with the repository and releases it checks.
 - Unsigned for now (SmartScreen warning documented); signing revisited before a wider release.
 - Minimum OS: Windows 11 22H2 (build 22621) for the acrylic backdrop API; Windows 11 in general for everything else.
 

@@ -7,7 +7,9 @@ use windows::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
     DWMWCP_DONOTROUND, DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
 };
-use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint};
+use windows::Win32::Graphics::Gdi::{
+    CreateRectRgn, DeleteObject, GetMonitorInfoW, HGDIOBJ, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, SetWindowRgn,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_LWIN, VK_RWIN};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -91,6 +93,22 @@ pub(crate) fn move_to(hwnd: HWND, x: i32, y: i32) -> RECT {
         let _ = GetWindowRect(hwnd, &mut rect);
     }
     rect
+}
+
+/// Limits where `hwnd` takes mouse clicks (and draws) to its top `width` × `height`
+/// physical px; clicks below go to the windows underneath.
+pub(crate) fn set_region(hwnd: HWND, width: i32, height: i32) {
+    // SAFETY: the region is created here; after a successful SetWindowRgn Windows
+    // owns it, otherwise it is deleted here. `hwnd` is a window of this process.
+    unsafe {
+        let region = CreateRectRgn(0, 0, width, height);
+        if region.is_invalid() {
+            return;
+        }
+        if SetWindowRgn(hwnd, Some(region), true) == 0 {
+            let _ = DeleteObject(HGDIOBJ(region.0));
+        }
+    }
 }
 
 /// Shows (without changing its styles) or hides the content window.

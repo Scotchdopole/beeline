@@ -327,6 +327,144 @@ component ResultItem inherits Rectangle {
     }
 }
 
+// On/off switch of the settings view. On is solid white with a dark knob: no accent colour.
+component Toggle inherits Rectangle {
+    in property <bool> on;
+    in property <bool> motion;
+    width: 40px;
+    height: 22px;
+    border-radius: 11px;
+    background: root.on ? Theme.text-primary : Theme.fill-control-hover;
+    border-width: root.on ? 0px : 1px;
+    border-color: Theme.stroke-key;
+    animate background { duration: root.motion ? 160ms : 0ms; easing: ease-out; }
+    Rectangle {
+        width: 14px;
+        height: 14px;
+        y: 4px;
+        x: root.on ? root.width - 18px : 4px;
+        border-radius: 7px;
+        background: root.on ? #000000b3 : Theme.text-muted;
+        animate x { duration: root.motion ? 160ms : 0ms; easing: ease-out; }
+    }
+}
+
+// The home currency: its code between two arrows (← → on the keyboard).
+component CurrencyStepper inherits Rectangle {
+    in property <string> code;
+    callback step(int);
+    height: 36px;
+    width: 116px;
+    border-radius: Theme.radius-button;
+    background: Theme.fill-control;
+    HorizontalLayout {
+        prev := Rectangle {
+            width: 34px;
+            border-radius: Theme.radius-button;
+            background: prev-touch.pressed ? Theme.fill-control-pressed : prev-touch.has-hover ? Theme.fill-control-hover : transparent;
+            accessible-role: button;
+            accessible-label: "Previous currency";
+            accessible-action-default => { root.step(-1); }
+            prev-touch := TouchArea { clicked => { root.step(-1); } }
+            Path {
+                width: 14px;
+                height: 14px;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: "M15 6 L9 12 L15 18";
+                stroke: Theme.text-secondary;
+                stroke-width: 2px;
+                stroke-line-cap: round;
+                stroke-line-join: round;
+                fill: transparent;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.code;
+            font-family: Theme.font-display;
+            font-size: 15px;
+            font-weight: 600;
+            letter-spacing: 0.6px;
+            color: Theme.text-primary;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        next := Rectangle {
+            width: 34px;
+            border-radius: Theme.radius-button;
+            background: next-touch.pressed ? Theme.fill-control-pressed : next-touch.has-hover ? Theme.fill-control-hover : transparent;
+            accessible-role: button;
+            accessible-label: "Next currency";
+            accessible-action-default => { root.step(1); }
+            next-touch := TouchArea { clicked => { root.step(1); } }
+            Path {
+                width: 14px;
+                height: 14px;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: "M9 6 L15 12 L9 18";
+                stroke: Theme.text-secondary;
+                stroke-width: 2px;
+                stroke-line-cap: round;
+                stroke-line-join: round;
+                fill: transparent;
+            }
+        }
+    }
+}
+
+// One setting: what it does on the left, its control on the right.
+component SettingRow inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> selected;
+    in property <bool> motion;
+    callback clicked;
+    height: 64px;
+    border-radius: Theme.radius-row;
+    background: root.selected ? Theme.fill-selected : transparent;
+    accessible-role: list-item;
+    accessible-label: root.title;
+    accessible-description: root.detail;
+    accessible-item-selected: root.selected;
+    hover := Rectangle {
+        border-radius: Theme.radius-row;
+        background: Theme.fill-hover;
+        opacity: touch.has-hover && !root.selected ? 1 : 0;
+        animate opacity { duration: root.motion ? 160ms : 0ms; easing: ease-out; }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 14px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                font-family: Theme.font-text;
+                font-size: 14px;
+                color: Theme.text-primary;
+                overflow: elide;
+            }
+            Text {
+                text: root.detail;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-muted;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            @children
+        }
+    }
+}
+
 export component SearchPanel inherits Window {
     no-frame: true;
     always-on-top: true;
@@ -370,6 +508,15 @@ export component SearchPanel inherits Window {
     in property <bool> notice-offline;
 
     // Calculator view.
+    // Settings view.
+    in property <bool> settings-open;
+    in property <bool> winkey-on: true;
+    in property <bool> autostart-on;
+    in property <string> home-currency: "EUR";
+    in property <string> version;
+    // Replaces the version line when a change failed.
+    in property <string> settings-note;
+    in-out property <int> settings-row;
     in property <bool> calc-open;
     in property <bool> keypad: true;
     in-out property <string> calc-expression <=> calc-input.text;
@@ -395,11 +542,24 @@ export component SearchPanel inherits Window {
     callback calc-clear();
     callback calc-copy();
     callback calc-back();
+    callback settings-back();
+    callback toggle-winkey();
+    callback toggle-autostart();
+    callback step-currency(int);
     callback toggle-keypad();
 
     public function focus-search(cursor: int) {
         input.focus();
         input.set-selection-offsets(cursor, cursor);
+    }
+
+    // Takes the keyboard focus away from every text field (panel hidden).
+    public function release-focus() {
+        idle-focus.focus();
+    }
+
+    public function focus-settings() {
+        settings-keys.focus();
     }
 
     public function focus-calc(cursor: int) {
@@ -433,6 +593,11 @@ export component SearchPanel inherits Window {
     width: Theme.panel-width + 2 * margin;
     height: max-panel-height + 2 * margin;
     forward-focus: input;
+
+    idle-focus := FocusScope {
+        width: 0px;
+        height: 0px;
+    }
 
     // Width of the calculator result at full size, so a long result can shrink to fit
     // instead of being cut. Outside every layout, so it never takes up space.
@@ -469,7 +634,7 @@ export component SearchPanel inherits Window {
 
         VerticalLayout {
             alignment: start;
-            visible: !root.calc-open;
+            visible: !root.calc-open && !root.settings-open;
 
             HorizontalLayout {
                 height: Theme.field-height;
@@ -694,6 +859,191 @@ export component SearchPanel inherits Window {
                     color: Theme.text-muted;
                     vertical-alignment: center;
                     overflow: elide;
+                }
+            }
+        }
+
+        // Settings view: replaces the search field, like the calculator.
+        VerticalLayout {
+            alignment: start;
+            visible: root.settings-open;
+            opacity: root.settings-open ? 1 : 0;
+            animate opacity {
+                delay: root.settings-open && root.motion ? 120ms : 0ms;
+                duration: root.settings-open && root.motion ? 280ms : 0ms;
+                easing: ease-out;
+            }
+
+            settings-keys := FocusScope {
+                key-pressed(event) => {
+                    if (event.text == Key.Escape) {
+                        root.settings-back();
+                        return accept;
+                    }
+                    if (event.text == Key.DownArrow || event.text == Key.Tab) {
+                        root.settings-row = Math.mod(root.settings-row + 1, 3);
+                        return accept;
+                    }
+                    if (event.text == Key.UpArrow || event.text == Key.Backtab) {
+                        root.settings-row = Math.mod(root.settings-row + 2, 3);
+                        return accept;
+                    }
+                    if (event.text == Key.LeftArrow && root.settings-row == 2) {
+                        root.step-currency(-1);
+                        return accept;
+                    }
+                    if (event.text == Key.RightArrow && root.settings-row == 2) {
+                        root.step-currency(1);
+                        return accept;
+                    }
+                    if (event.text == Key.Return || event.text == " ") {
+                        if (root.settings-row == 0) { root.toggle-winkey(); }
+                        if (root.settings-row == 1) { root.toggle-autostart(); }
+                        if (root.settings-row == 2) { root.step-currency(1); }
+                        return accept;
+                    }
+                    reject
+                }
+
+                VerticalLayout {
+                    HorizontalLayout {
+                        height: Theme.calc-header-height;
+                        padding-left: 12px;
+                        padding-right: Theme.text-inset;
+
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 36px;
+                                width: settings-back-row.preferred-width;
+                                border-radius: Theme.radius-button;
+                                background: settings-back-touch.pressed ? Theme.fill-control-pressed : settings-back-touch.has-hover ? Theme.fill-control-hover : transparent;
+                                accessible-role: button;
+                                accessible-label: "Back to search (Esc)";
+                                accessible-action-default => { root.settings-back(); }
+                                settings-back-touch := TouchArea { clicked => { root.settings-back(); } }
+                                settings-back-row := HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 12px;
+                                    spacing: 6px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Path {
+                                            width: 16px;
+                                            height: 16px;
+                                            viewbox-width: 24;
+                                            viewbox-height: 24;
+                                            commands: "M15 6 L9 12 L15 18";
+                                            stroke: Theme.text-secondary;
+                                            stroke-width: 2px;
+                                            stroke-line-cap: round;
+                                            stroke-line-join: round;
+                                            fill: transparent;
+                                        }
+                                    }
+                                    Text {
+                                        text: "Back to search";
+                                        font-family: Theme.font-text;
+                                        font-size: 13px;
+                                        color: Theme.text-secondary;
+                                        vertical-alignment: center;
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        KeyHint { text: "Esc"; }
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Text {
+                            text: "Beeline settings";
+                            font-family: Theme.font-display;
+                            font-size: 15px;
+                            font-weight: 600;
+                            color: Theme.text-secondary;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.stroke-hairline;
+                    }
+
+                    VerticalLayout {
+                        padding: Theme.list-inset;
+                        spacing: Theme.row-gap;
+                        SettingRow {
+                            title: "Open with the Windows key";
+                            detail: "A single press opens Beeline. Alt+Space always works.";
+                            selected: root.settings-row == 0;
+                            motion: root.motion;
+                            clicked => {
+                                root.settings-row = 0;
+                                root.toggle-winkey();
+                                settings-keys.focus();
+                            }
+                            Toggle { on: root.winkey-on; motion: root.motion; }
+                        }
+                        SettingRow {
+                            title: "Start with Windows";
+                            detail: "Beeline starts in the background when you sign in.";
+                            selected: root.settings-row == 1;
+                            motion: root.motion;
+                            clicked => {
+                                root.settings-row = 1;
+                                root.toggle-autostart();
+                                settings-keys.focus();
+                            }
+                            Toggle { on: root.autostart-on; motion: root.motion; }
+                        }
+                        SettingRow {
+                            title: "Home currency";
+                            detail: "Amounts typed without a target convert to this currency.";
+                            selected: root.settings-row == 2;
+                            motion: root.motion;
+                            clicked => {
+                                root.settings-row = 2;
+                                settings-keys.focus();
+                            }
+                            CurrencyStepper {
+                                code: root.home-currency;
+                                step(delta) => {
+                                    root.settings-row = 2;
+                                    root.step-currency(delta);
+                                    settings-keys.focus();
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.stroke-hairline;
+                    }
+
+                    HorizontalLayout {
+                        height: 40px;
+                        padding-left: Theme.text-inset;
+                        padding-right: Theme.text-inset;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.settings-note != "" ? root.settings-note : "Beeline " + root.version;
+                            font-family: Theme.font-text;
+                            font-size: 12px;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: "Made with Slint";
+                            font-family: Theme.font-text;
+                            font-size: 12px;
+                            color: Theme.text-faint;
+                            vertical-alignment: center;
+                        }
+                    }
                 }
             }
         }

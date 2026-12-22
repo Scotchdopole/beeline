@@ -2,6 +2,7 @@
 //! `unsafe` code; every `unsafe` block states why it is sound.
 
 mod apps;
+mod autostart;
 mod backdrop;
 mod clipboard;
 mod http;
@@ -15,6 +16,7 @@ mod watch;
 mod window;
 
 pub use apps::{ComApartment, IconPixels, InstalledApp, SETTINGS_APP_ID, app_icon, installed_apps};
+pub use autostart::{autostart_enabled, set_autostart};
 pub use http::{HttpError, https_get};
 pub use instance::{SingleInstance, show_running_instance};
 pub use launch::{LaunchError, open_app, open_settings};
@@ -33,6 +35,8 @@ pub enum PlatformError {
     Com,
     /// A background thread or its Windows resources couldn't be created.
     Thread,
+    /// A Windows setting (the sign-in entry) couldn't be read or changed.
+    Settings,
 }
 
 impl std::fmt::Display for PlatformError {
@@ -41,6 +45,7 @@ impl std::fmt::Display for PlatformError {
             Self::NoWindow => f.write_str("the window isn't available"),
             Self::Com => f.write_str("Windows couldn't list the apps"),
             Self::Thread => f.write_str("a background task couldn't start"),
+            Self::Settings => f.write_str("Windows didn't accept the change"),
         }
     }
 }

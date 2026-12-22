@@ -43,6 +43,8 @@ const SHADOW_OFFSET_Y: f32 = 18.0;
 const SHADOW_OPACITY: f32 = 0.45;
 /// The panel rises by this much (logical px) while it opens.
 pub(crate) const OPEN_LIFT: f32 = 4.0;
+/// Slint's frame lag on the shrinking panel (measured), in 100 ns ticks.
+const FRAME_TICKS: i64 = 70_000;
 
 pub(crate) struct Backdrop {
     hwnd: HWND,
@@ -53,6 +55,8 @@ pub(crate) struct Backdrop {
     shape: CompositionRoundedRectangleGeometry,
     width: f32,
     scale: f32,
+    /// The height last asked for (logical px), to tell growing from shrinking.
+    height: std::cell::Cell<f32>,
     _target: DesktopWindowTarget,
     _queue: DispatcherQueueController,
 }
@@ -163,6 +167,7 @@ impl Backdrop {
             shape,
             width: w,
             scale,
+            height: std::cell::Cell::new(geometry.min_height),
             _target: target,
             _queue: queue,
         })
@@ -182,6 +187,10 @@ impl Backdrop {
                 SWP_NOACTIVATE | SWP_NOZORDER,
             );
         }
+    }
+
+    pub(crate) fn hwnd(&self) -> HWND {
+        self.hwnd
     }
 
     pub(crate) fn set_visible(&self, visible: bool) {
@@ -230,12 +239,20 @@ impl Backdrop {
         let size = HSTRING::from("Size");
         let target = v2(self.width, height * self.scale);
         if motion.duration_ms == 0 {
+            self.height.set(height);
             self.shape.StopAnimation(&size)?;
             return self.shape.SetSize(target);
         }
+        let shrinking = height < self.height.get();
+        self.height.set(height);
         let resize = self.compositor.CreateVector2KeyFrameAnimation()?;
         resize.InsertKeyFrameWithEasingFunction(1.0, target, &self.easing(motion)?)?;
         resize.SetDuration(duration(motion))?;
+        if shrinking {
+            // The content (and its border) is drawn by Slint, one frame behind the
+            // compositor: shrinking the blur a frame later keeps it under the border.
+            resize.SetDelayTime(TimeSpan { duration: FRAME_TICKS })?;
+        }
         self.shape.StartAnimation(&size, &resize)
     }
 

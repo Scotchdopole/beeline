@@ -10,13 +10,12 @@ use crate::rates::RatesUpdate;
 use crate::ui::SearchPanel;
 use crate::{App, State, text, with_app};
 
-/// Conversions without a target go to the home currency (a setting from Phase 6).
-const HOME: &str = "EUR";
 /// "Loading rates" appears only when the wait is noticeable (design system).
 const LOADING_DELAY: Duration = Duration::from_millis(400);
 
-#[derive(Default)]
 pub struct CurrencyState {
+    /// Conversions without a target go here (a setting).
+    pub home: &'static Currency,
     rates: Option<Rates>,
     /// A download is running, since this moment.
     fetching: Option<Instant>,
@@ -38,8 +37,17 @@ pub enum CurrencyView {
     Unavailable,
 }
 
-fn home() -> Option<&'static Currency> {
-    by_code(HOME)
+impl Default for CurrencyState {
+    fn default() -> Self {
+        Self {
+            home: by_code("EUR").unwrap_or(&beeline_currency::CURRENCIES[0]),
+            rates: None,
+            fetching: None,
+            offline: false,
+            conversion: None,
+            swapped: None,
+        }
+    }
 }
 
 impl App {
@@ -61,7 +69,7 @@ impl App {
 
     fn currency_view(&self, ui: &SearchPanel, query: &str) -> Option<CurrencyView> {
         let parsed = beeline_currency::parse(query)?;
-        let home = home()?;
+        let home = self.currency.borrow().home;
         if parsed.to.unwrap_or(home) == parsed.from {
             return None;
         }
@@ -131,6 +139,7 @@ impl App {
             match update {
                 RatesUpdate::Rates(rates) => {
                     self.log(&format!("rates from {}", rates.date()));
+                    crate::logfile::log(&format!("exchange rates from {}", rates.date()));
                     state.rates = Some(rates);
                     state.fetching = None;
                     state.offline = false;
@@ -141,6 +150,7 @@ impl App {
                 }
                 RatesUpdate::Failed => {
                     self.log("rates download failed");
+                    crate::logfile::log("exchange rates download failed");
                     state.fetching = None;
                     state.offline = true;
                 }
@@ -155,6 +165,9 @@ impl App {
             return;
         }
         let Some(ui) = self.ui.upgrade() else { return };
+        if ui.get_settings_open() {
+            return;
+        }
         let query = ui.get_query();
         // Not over a launch failure; the no-rates notice is ours to replace.
         let ours = ui.get_notice_title().is_empty() || ui.get_notice_offline();

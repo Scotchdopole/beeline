@@ -160,7 +160,7 @@ pub fn save_icon(id: &str, size: u32, icon: &IconPixels) {
 /// Writes a temporary file and renames it over `path`, so a crash never leaves
 /// half a file behind. Failures are ignored: everything here is a cache or
 /// can be rebuilt.
-fn write_replacing(path: &Path, bytes: &[u8]) {
+pub fn write_replacing(path: &Path, bytes: &[u8]) {
     let Some(dir) = path.parent() else { return };
     if fs::create_dir_all(dir).is_err() {
         return;

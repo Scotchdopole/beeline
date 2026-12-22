@@ -232,3 +232,37 @@ window rectangle with that radius. `SetWindowRgn` gives jagged (unantialiased) c
 - Slint never stops its cursor blink timer after the window loses focus, so a hidden Beeline wakes twice a second.
 - Not verified yet: a physical Windows key, the UAC prompt (elevated launch, cancel), the tray menu (Pause, Quit),
   Explorer restarting, a Windows key press while an elevated window has focus, transparency off, other scales.
+
+---
+
+## ADR-008 — Phase 6: settings, Start with Windows, logging and idle behaviour
+
+**Status:** accepted (2026-12-22)
+
+- **Settings file without a TOML crate.** `config.toml` holds two keys; Beeline writes it and reads back only
+  `key = true|false` and `key = "text"`, ignoring anything else. A dependency (and its parser) for two lines
+  wasn't worth it. Read once at start before the panel exists; written on a worker thread.
+- **Start with Windows** is the per-user `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` value `Beeline`
+  (`"<exe>" --background`), the one registry change the specification allows. Created when switched on, deleted
+  when switched off, read on a worker thread each time the settings open (Task Manager can change it too).
+  Verified on this PC: on → value present with the right command; off → value gone.
+- **Windows key switch** = the tray's "Pause Windows key": the listener removes or reinstalls the hook; both
+  places stay in step and the choice is saved.
+- **Log file** written by hand on its own thread, no `tracing`: events only, never typed text; a panic hook adds
+  "crashed at file:line" (release builds have no console).
+- **Idle wake-ups.** Measured: after the panel had been open once, the UI thread woke ~400 times a second while
+  hidden (Phase 3–5 builds alike; never-opened builds were quiet). Cause: the panel was reset *after* its windows
+  were hidden, so Slint kept waiting for a frame Windows never lets it draw. Now the closed panel (opacity 0, clicks
+  passing through) stays shown for 250 ms while Slint draws the reset, then hides. Result: 0.2 wake-ups a second,
+  no measurable CPU over 20 s. The search field also gives up the focus while hidden (no cursor-blink timer).
+- **Clicks below the panel** reach the windows underneath: both windows get a window region the size of the
+  panel plus its shadow margin (grown before the panel grows, shrunk after it shrinks). Verified with
+  `WindowFromPoint` below a 64 px panel.
+- **Border lag on shrinking**: Slint's frame trails the compositor, so the blur shrinks 7 ms late. Frame captures
+  of the calculator's way back show border and blur within a few px (before: border outside the blur; with a full
+  60 Hz frame of delay, blur 10–16 px outside the border).
+- **Display scale changes**: when the scale differs from the one the windows were set up for, the panel host is
+  set up again before the next open. Not tested (it needs a change of the display settings).
+- **Memory** accepted as is: 64.7 MB working set, 16.8 MB private (most of the working set is shared Windows shell
+  libraries); a helper process for app discovery isn't worth its complexity now.
+- **Update check** moves to Phase 7: it needs the GitHub repository and releases it checks.

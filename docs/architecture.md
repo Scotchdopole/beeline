@@ -7,7 +7,7 @@ Status: **draft for approval** (Phase 1). Requirements live in `specification.md
 - **Rust** (stable, MSVC toolchain, edition 2024).
 - **Slint 1.19** for UI, winit backend, **software renderer** only (see ADR-002).
 - **windows-rs** for all Win32/WinRT/COM interop.
-- Small, deliberate dependency set: `slint`, `windows`, `serde` + `serde_json` (app cache, launch history), `png` (icon cache), `rust_decimal` (exact calculator arithmetic); planned: `toml`, `ureq` (blocking HTTP on worker threads), `tracing`. No async runtime.
+- Small, deliberate dependency set: `slint`, `windows`, `serde` + `serde_json` (app cache, launch history), `png` (icon cache), `rust_decimal` (exact calculator and currency arithmetic). HTTPS goes through WinHTTP (part of Windows), the settings file and the log are written by hand: no `toml`, HTTP or logging crates. No async runtime.
 
 ## Workspace layout
 
@@ -37,7 +37,8 @@ Pure crates (`search`, `calc`, `currency`) are fully unit-testable without Windo
 | **History writer** | Writes `history.json` after each launch | channel from the UI thread |
 | **Launch** (one per launch) | `ShellExecuteEx`, which may wait for the UAC prompt | `invoke_from_event_loop` on failure |
 | **Rates** | Reads `rates.json`, downloads the ECB rates (≤ 1/day; after a failure again on panel open, ≤ every 15 min), writes `rates.json` | `invoke_from_event_loop`; panel opens send it a "check" over a channel |
-| **Network** (Phase 6) | Update check (≤ 1/day) | `invoke_from_event_loop` |
+| **Config writer**, **Log** | Write `config.toml` (newest copy only) and the log file | channels from the UI thread |
+| **Network** (Phase 7) | Update check (≤ 1/day), with the GitHub Releases page | `invoke_from_event_loop` |
 
 The UI thread never blocks on disk, COM enumeration or the network.
 
@@ -65,13 +66,13 @@ that isn't a conversion (unknown code, same currency, missing rate) goes on to t
 
 ## Data on disk
 
-- `%APPDATA%\Beeline\config.toml` — settings (human-readable).
-- `%LOCALAPPDATA%\Beeline\` — `apps.json` (app list), `icons/` (one PNG per app and size), `history.json`, `rates.json` (date, download time, rates as exact decimal strings); later `logs/`.
+- `%APPDATA%\Beeline\config.toml` — settings (human-readable: `windows_key`, `home_currency`), read once at start, written on a worker thread. "Start with Windows" is the `HKCU\…\Run` value `Beeline` itself, not a copy in the file.
+- `%LOCALAPPDATA%\Beeline\` — `apps.json` (app list), `icons/` (one PNG per app and size), `history.json`, `rates.json` (date, download time, rates as exact decimal strings), `logs/beeline.log` (events only, never typed text; kept under 256 KB, one older part as `beeline.old.log`).
 
 ## Error handling and logging
 
 - Typed errors per crate (`thiserror`-style enums written by hand unless it grows), converted to short user-facing messages at the UI boundary.
-- `tracing` to a rotating log file in `%LOCALAPPDATA%\Beeline\logs`; no stack traces in the UI.
+- A small log file in `%LOCALAPPDATA%\Beeline\logs`, written on its own thread: start, listener status, rates downloads, settings changes, launch failures, crashes (file and line). No stack traces in the UI.
 - No `unwrap()`/`expect()` on production paths.
 
 ## Security
