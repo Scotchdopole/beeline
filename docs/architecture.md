@@ -84,4 +84,4 @@ that isn't a conversion (unknown code, same currency, missing rate) goes on to t
 - No shell command strings built from user input; launch targets come only from the index.
 - Calculator is a pure evaluator over a parsed AST.
 - No secrets: the rate provider needs no key.
-- Registry writes limited to the optional per-user `Run` entry.
+- Registry writes limited to two per-user entries: the optional `Run` value and, while installed, the `Uninstall\Beeline` key (Installed apps list).

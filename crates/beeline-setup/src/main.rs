@@ -3,18 +3,21 @@
 //! - Copies `beeline.exe` to `%LOCALAPPDATA%\Programs\Beeline` (replacing an older
 //!   copy; a running Beeline is asked to quit first).
 //! - Adds `Beeline` and `Uninstall Beeline` to the Start menu.
+//! - Adds Beeline to Settings > Apps > Installed apps.
 //! - Starts Beeline.
 //!
-//! No administrator rights, no registry changes ("Start with Windows" is a
-//! setting in Beeline). `--silent` installs without dialogs and without starting
-//! Beeline.
+//! No administrator rights. The only registry change is the per-user entry in
+//! Settings > Apps > Installed apps ("Start with Windows" is a setting in
+//! Beeline). `--silent` installs without dialogs and without starting Beeline.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![deny(unsafe_code)]
 
 use std::process::{Command, ExitCode};
 
-use beeline_platform::{ComApartment, Dialog, InstallPaths, create_shortcut, message, quit_running_instance};
+use beeline_platform::{
+    ComApartment, Dialog, InstallPaths, add_to_installed_apps, create_shortcut, message, quit_running_instance,
+};
 
 /// The release `beeline.exe` (see build.rs).
 const PAYLOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/payload.bin"));
@@ -87,5 +90,6 @@ fn install(paths: &InstallPaths) -> Result<(), &'static str> {
             return Err("Beeline was installed, but its Start menu shortcuts couldn\u{2019}t be created.");
         }
     }
-    Ok(())
+    add_to_installed_apps(paths, VERSION, PAYLOAD.len())
+        .map_err(|_| "Beeline was installed, but it couldn\u{2019}t be added to Windows\u{2019} Installed apps list.")
 }

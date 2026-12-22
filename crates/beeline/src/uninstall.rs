@@ -1,17 +1,19 @@
-//! `beeline.exe --uninstall` (the "Uninstall Beeline" Start menu shortcut).
+//! `beeline.exe --uninstall` (the "Uninstall Beeline" Start menu shortcut, and
+//! Uninstall in Settings > Apps > Installed apps).
 //!
 //! A program can't delete its own file while it runs, so the installed copy puts
 //! a copy of itself in the temp folder and lets that one finish
 //! (`--uninstall-finish`): quit the running Beeline, remove the sign-in entry,
-//! the Start menu shortcuts, the program folder and Beeline's data. The temp
-//! copy stays in the temp folder (`beeline-uninstall.exe`, cleaned up by Windows'
-//! storage tools; the next uninstall replaces it).
+//! the Start menu shortcuts, the program folder, the Installed apps entry and
+//! Beeline's data. The temp copy stays in the temp folder
+//! (`beeline-uninstall.exe`, cleaned up by Windows' storage tools; the next
+//! uninstall replaces it).
 
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-use beeline_platform::{Dialog, InstallPaths, message, quit_running_instance, set_autostart};
+use beeline_platform::{Dialog, InstallPaths, message, quit_running_instance, remove_from_installed_apps, set_autostart};
 
 use crate::text;
 
@@ -61,6 +63,10 @@ fn finish(silent: bool) -> std::process::ExitCode {
         }
         std::thread::sleep(Duration::from_millis(100));
         removed = remove_program_dir(&paths.dir);
+    }
+    // Kept when the program is still there, so Settings can try again.
+    if removed {
+        let _ = remove_from_installed_apps();
     }
     for dir in &paths.data_dirs {
         let _ = std::fs::remove_dir_all(dir);

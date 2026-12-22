@@ -275,11 +275,12 @@ window rectangle with that radius. `SetWindowRgn` gives jagged (unantialiased) c
 
 - **Installer**: a second small Rust program (`beeline-setup`) with the release `beeline.exe` inside, instead of MSI
   (WiX), MSIX or Inno Setup. It needs no extra toolchain, no administrator rights and no signing certificate (MSIX
-  needs one), and it changes nothing in the registry. It uses standard Windows message boxes; no custom UI.
+  needs one). It uses standard Windows message boxes; no custom UI.
   Setup is 11.8 MB, almost all of it Beeline itself.
-- **Not in Windows' "Installed apps" list**: that list needs an `HKCU\…\Uninstall\Beeline` registry key, which the
-  specification doesn't allow yet. Uninstalling is done from the Start menu ("Uninstall Beeline"). Adding the key is
-  a one-line change once approved.
+- **Installed apps list** (approved by the owner after the first Phase 7 commit): setup writes the per-user key
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Beeline` with name, version, folder, size and the two
+  uninstall commands (normal and quiet). The uninstaller deletes the key only once the program folder is
+  gone, so a failed uninstall can be tried again from Settings.
 - **Uninstall** runs from a copy in the temp folder (a running program can't delete its own file). It removes the
   program folder only if it holds nothing but Beeline's program file.
 - **Updates**: notice only. The check asks GitHub's API for the repository's latest release (no key, ~2 KB), compares
@@ -297,3 +298,9 @@ window rectangle with that radius. `SetWindowRgn` gives jagged (unantialiased) c
   update check against a test repository (`slint-ui/slint`, latest 1.19.1 > 0.1.0): notice in the footer, saved in
   `update.json`, logged once; switching the check off hides it. **Not verified**: the GitHub workflow (no repository
   yet), the tray notification click, SmartScreen's warning on a downloaded file.
+- **Installed apps list, verified** from a normal terminal: the entry appears with the right values and Windows' own
+  list of programs shows "Beeline 0.1.0"; running setup again updates the version; the registered quiet uninstall
+  command removes the key, program and data. Not verified: pressing Uninstall in the Settings window itself.
+- **Correction to the earlier checks**: tests started from the Claude desktop app see a private copy of new per-user
+  registry entries and AppData folders. The Start with Windows check (ADR-008) ran that way, so the switch still
+  needs a check in a Beeline started normally.

@@ -13,8 +13,8 @@ Tap the Windows key, type, press Enter. Beeline also calculates (`25 * (8 + 2)`)
 
 To get a newer version, run the newer setup: it replaces the installed copy and keeps your settings.
 
-To remove Beeline, open **Uninstall Beeline** from the Start menu. It removes the program, its Start menu shortcuts,
-its "Start with Windows" entry, and its settings, history and saved exchange rates.
+To remove Beeline, open **Uninstall Beeline** from the Start menu, or use Settings > Apps > Installed apps. It removes the program,
+its Start menu shortcuts, its registry entries, and its settings, history and saved exchange rates.
 
 ## Using it
 
@@ -31,7 +31,8 @@ Esc closes the panel. The tray icon has Open, Settings, Pause Windows key and Qu
 
 - **Files:** `%LOCALAPPDATA%\Programs\Beeline` (the program), `%LOCALAPPDATA%\Beeline` (app list, icons, history, exchange rates, log)
   and `%APPDATA%\Beeline\config.toml` (settings).
-- **Registry:** only the per-user `Run` value `Beeline`, and only while "Start with Windows" is on.
+- **Registry:** two per-user entries: the `Uninstall\Beeline` key that lists Beeline in Installed apps, and the `Run` value `Beeline`
+  while "Start with Windows" is on.
 - **Network:** once a day, exchange rates from `api.frankfurter.dev`; once a day, if "Check for updates" is on, the latest release
   from GitHub. Nothing you type is ever sent anywhere.
 

@@ -109,8 +109,8 @@ UI: inline result + copy (Enter copies; the answer reads "Copied"), and a **calc
 ## 9. Distribution
 
 - Open source (MIT OR Apache-2.0) on GitHub; per-user installer `Beeline-Setup-<version>.exe` published on GitHub Releases with a `SHA256SUMS.txt`.
-- **Setup**: installs to `%LOCALAPPDATA%\Programs\Beeline` without administrator rights, adds `Beeline` and `Uninstall Beeline` to the Start menu, starts Beeline. Running a newer setup quits the running copy and replaces it, keeping settings. No registry changes (Start with Windows stays a setting). `--silent` for scripted installs.
-- **Uninstall** (Start menu): asks first, then quits Beeline and removes the program, the shortcuts, the Run entry and Beeline's data in `%LOCALAPPDATA%\Beeline` and `%APPDATA%\Beeline`.
+- **Setup**: installs to `%LOCALAPPDATA%\Programs\Beeline` without administrator rights, adds `Beeline` and `Uninstall Beeline` to the Start menu, starts Beeline. Running a newer setup quits the running copy and replaces it, keeping settings. Adds Beeline to Windows Settings > Apps > Installed apps through the per-user key `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Beeline`, its only registry change (Start with Windows stays a setting). `--silent` for scripted installs.
+- **Uninstall** (Start menu or Installed apps): asks first, then quits Beeline and removes the program, the shortcuts, the Run entry, the Installed apps key and Beeline's data in `%LOCALAPPDATA%\Beeline` and `%APPDATA%\Beeline`.
 - **Update notice only** (no self-update): at most one check per day against the repository's latest GitHub release (not drafts or pre-releases); "Check for updates" in Beeline settings, on by default. A newer version shows one tray notification (a click opens settings) and a line in the settings footer with "Open release page". Off until the project's GitHub address is filled in `Cargo.toml`.
 - Unsigned for now (SmartScreen warning documented); signing revisited before a wider release.
 - Minimum OS: Windows 11 22H2 (build 22621) for the acrylic backdrop API; Windows 11 in general for everything else.
