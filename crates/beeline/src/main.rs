@@ -4,7 +4,8 @@
 //! per user). A lone tap of the Windows key or Alt+Space opens the search panel,
 //! which finds installed apps and Settings pages and opens them, normally or as
 //! administrator, answers calculations (with a calculator view) and converts
-//! currencies with the European Central Bank's daily rates. A settings view
+//! currencies with the European Central Bank's daily rates, units of measurement,
+//! time zones and number systems. A settings view
 //! (tray menu > Settings) switches the Windows key, Start with Windows and the
 //! home currency; `config.toml` keeps them. Events go to a small log file.
 //!
@@ -19,6 +20,7 @@
 mod calculator;
 mod catalog;
 mod config;
+mod convert;
 mod currency;
 mod data;
 mod indexer;
@@ -39,8 +41,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use beeline_calc::NumberFormat;
 use beeline_platform::{
     ComApartment, LaunchError, Listener, Motion, PanelGeometry, PanelHost, SingleInstance, SystemPreferences,
-    Trigger, ms_since_trigger, number_separators, open_app, open_settings, show_running_instance,
-    system_preferences,
+    TimeZones, Trigger, ms_since_trigger, number_separators, open_app, open_settings, show_running_instance,
+    system_preferences, twelve_hour_clock,
 };
 use beeline_search::History;
 use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
@@ -48,7 +50,7 @@ use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, Shar
 use calculator::Calculator;
 use catalog::{Catalog, Target};
 use config::{Config, ConfigWriter};
-use currency::{CurrencyState, CurrencyView};
+use currency::{ConversionView, CurrencyState};
 use indexer::{Indexer, Update};
 use rates::RatesService;
 use updates::UpdateService;
@@ -150,6 +152,8 @@ fn run() -> Result<(), slint::PlatformError> {
         ui: ui.as_weak(),
         prefs,
         number_format,
+        twelve_hour: twelve_hour_clock(),
+        time_zones: RefCell::new(None),
         debug: std::env::var_os("BEELINE_DEBUG_TIMING").is_some(),
         started: Instant::now(),
         host: RefCell::new(None),
@@ -178,7 +182,7 @@ fn run() -> Result<(), slint::PlatformError> {
     ui.on_activate(|index, elevated| with_app(|app| app.activate(index, elevated)));
     ui.on_dismiss(|| with_app(|app| app.close()));
     ui.on_open_calculator(|| with_app(|app| app.open_calculator()));
-    ui.on_swap(|| with_app(|app| app.swap_currencies()));
+    ui.on_swap(|| with_app(|app| app.swap_conversion()));
     ui.on_settings_back(|| with_app(|app| app.settings_back()));
     ui.on_toggle_winkey(|| with_app(|app| app.toggle_winkey()));
     ui.on_toggle_autostart(|| with_app(|app| app.toggle_autostart()));
@@ -214,6 +218,10 @@ struct App {
     prefs: SystemPreferences,
     /// Windows regional number format, read at start.
     number_format: NumberFormat,
+    /// Windows writes times as `3:00 PM`, read at start.
+    twelve_hour: bool,
+    /// `None` until read from Windows, right after the panel first opens.
+    time_zones: RefCell<Option<TimeZones>>,
     debug: bool,
     started: Instant,
     host: RefCell<Option<PanelHost>>,
@@ -396,7 +404,8 @@ impl App {
         ui.set_height_duration(0);
         ui.set_panel_height(GEOMETRY.min_height);
         self.results.borrow_mut().clear();
-        self.reset_currency(&ui);
+        self.reset_conversion(&ui);
+        self.refresh_time_zones();
         if let Some(rates) = self.rates.borrow().as_ref() {
             rates.check();
         }
@@ -468,7 +477,7 @@ impl App {
             ui.invoke_release_focus();
             self.reset_calculator(&ui);
             ui.set_height_duration(0);
-            self.reset_currency(&ui);
+            self.reset_conversion(&ui);
             ui.set_panel_height(GEOMETRY.min_height);
             ui.set_results(ModelRc::default());
         }
@@ -598,11 +607,11 @@ impl App {
         self.update_with(query, HEIGHT_MS, false);
     }
 
-    /// Shows what `query` finds: a currency conversion, a calculation's answer, or
+    /// Shows what `query` finds: a conversion, a calculation's answer, or
     /// apps and Settings pages.
     fn update_with(&self, query: &str, duration_ms: u32, exit: bool) {
         let Some(ui) = self.ui.upgrade() else { return };
-        if let Some(view) = self.answer_currency(&ui, query) {
+        if let Some(view) = self.answer_conversion(&ui, query) {
             // A conversion replaces the calculator's answer and the results.
             self.calc.borrow_mut().answer = None;
             ui.set_hint(SharedString::new());
@@ -610,12 +619,12 @@ impl App {
             ui.set_results(ModelRc::default());
             ui.set_selected(0);
             let (message, title, detail, height) = match view {
-                CurrencyView::Converted => ("", "", "", layout::conversion_height()),
-                CurrencyView::Loading { visible: true } => {
+                ConversionView::Converted => ("", "", "", layout::conversion_height()),
+                ConversionView::Loading { visible: true } => {
                     (text::RATES_LOADING, "", "", layout::panel_height(0, true, false))
                 }
-                CurrencyView::Loading { visible: false } => ("", "", "", GEOMETRY.min_height),
-                CurrencyView::Unavailable => {
+                ConversionView::Loading { visible: false } => ("", "", "", GEOMETRY.min_height),
+                ConversionView::Unavailable => {
                     ("", text::RATES_UNAVAILABLE, text::RATES_UNAVAILABLE_DETAIL, layout::panel_height(0, false, true))
                 }
             };

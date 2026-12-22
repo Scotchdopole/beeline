@@ -441,6 +441,7 @@ name = "beeline"
 version = "0.1.0"
 dependencies = [
  "beeline-calc",
+ "beeline-convert",
  "beeline-currency",
  "beeline-platform",
  "beeline-search",
@@ -455,6 +456,14 @@ dependencies = [
 name = "beeline-calc"
 version = "0.1.0"
 dependencies = [
+ "rust_decimal",
+]
+
+[[package]]
+name = "beeline-convert"
+version = "0.1.0"
+dependencies = [
+ "beeline-calc",
  "rust_decimal",
 ]
 

@@ -83,6 +83,19 @@ UI: inline result + copy (Enter copies; the answer reads "Copied"), and a **calc
 | Swap | Rewrites the query as `10 USD to CZK` and recalculates instantly; the rate row fades back in (240 ms) |
 | Errors | Unsupported code → no currency result. No saved rates: "Loading rates" after 400 ms while the first download runs, then "Exchange rates aren’t available yet" with a wifi-off icon if it fails |
 
+### Units, time zones and number systems
+
+They use the same row, Enter (copy) and Tab (Swap) as currencies, need no internet connection and are read before currencies.
+
+| Item | Decision |
+|---|---|
+| Length, mass, area, volume, speed, temperature | `10 km to mi`, `72 °F in °C`, `6 ft`. Metric, US and imperial units; a plain gallon, pint, cup or fluid ounce is the US one, `imp gal` the imperial one. Names, abbreviations and `m2`/`m^2`/`sq m` in any case |
+| Data | `kB MB GB TB PB` count in 1000, `KiB MiB GiB TiB PiB` in 1024 (what Windows calls KB, MB, GB). `mb` is a megabyte; only the spelling `Mb`, or `Mbit`, is a megabit |
+| No target | The usual counterpart: metric ↔ US units, °C ↔ °F, `500 GB` → GiB. One-letter units need a target or `°` (`20 °C`). `6 ft` is feet, `6 Ft` forints |
+| Precision | Exact factors; results of up to 10 significant digits in full, longer ones rounded to 7 (whole-number digits always stay) |
+| Number systems | `255 to hex`, `0xFF`, `1010 binary to decimal`, `100 to base 7` (2–36), `2026 to roman` (1–3999). Whole numbers up to 64 bits. The second line shows the other common systems |
+| Time zones | `15:00 London to Tokyo`, `3pm EST`, `3pm in Tokyo` (3 pm here), `time in Tokyo`. About 110 cities, their countries, common abbreviations and `UTC+5:30`. `EST`, `CET` … have a fixed offset; `ET`, `PT` and cities follow daylight saving time. 12- or 24-hour as set in Windows |
+
 ## 7. Visual design (approved 2026-12-20; full tokens in `docs/design-system.md`)
 
 - Dark only. **Acrylic** backdrop, solid fallback when transparency is off or unsupported.

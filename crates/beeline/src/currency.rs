@@ -1,9 +1,9 @@
-//! Currency conversion in the search field: the answer at the end of the line,
-//! the rate row with Swap, and the loading and offline states.
+//! Conversions in the search field: the answer at the end of the line and the row
+//! with Swap; for currencies also the loading and offline states.
 
 use std::time::{Duration, Instant};
 
-use beeline_currency::{Conversion, Currency, Rates, by_code, convert};
+use beeline_currency::{Currency, Rates, by_code, convert};
 use slint::SharedString;
 
 use crate::rates::RatesUpdate;
@@ -21,15 +21,15 @@ pub struct CurrencyState {
     fetching: Option<Instant>,
     /// The last download failed: saved rates are labelled as offline.
     offline: bool,
-    /// The conversion shown, for Enter.
-    conversion: Option<Conversion>,
+    /// The result of the conversion shown, for Enter.
+    copy: Option<String>,
     /// The query reversed, for Swap.
     swapped: Option<String>,
 }
 
 /// What a conversion query shows under the search field.
-pub enum CurrencyView {
-    /// The rate row.
+pub enum ConversionView {
+    /// The row with the rate and Swap.
     Converted,
     /// No rates yet, downloading; the message appears after a short delay.
     Loading { visible: bool },
@@ -44,7 +44,7 @@ impl Default for CurrencyState {
             rates: None,
             fetching: None,
             offline: false,
-            conversion: None,
+            copy: None,
             swapped: None,
         }
     }
@@ -53,11 +53,22 @@ impl Default for CurrencyState {
 impl App {
     /// Shows the conversion `query` asks for. `None` (with the conversion cleared)
     /// when it isn't one, so the calculator and the search get their turn.
-    pub(crate) fn answer_currency(&self, ui: &SearchPanel, query: &str) -> Option<CurrencyView> {
-        let view = self.currency_view(ui, query);
-        if !matches!(view, Some(CurrencyView::Converted)) {
+    pub(crate) fn answer_conversion(&self, ui: &SearchPanel, query: &str) -> Option<ConversionView> {
+        // Units first: "10 ft" is a length, "10 Ft" an amount in forints.
+        if let Some(found) = self.conversion(query) {
+            ui.set_answer(format!("= {}", found.answer).into());
+            ui.set_rate_line(found.line.into());
+            ui.set_rate_source(found.detail.into());
+            ui.set_conversion(true);
             let mut state = self.currency.borrow_mut();
-            state.conversion = None;
+            state.copy = Some(found.copy);
+            state.swapped = Some(found.swapped);
+            return Some(ConversionView::Converted);
+        }
+        let view = self.currency_view(ui, query);
+        if !matches!(view, Some(ConversionView::Converted)) {
+            let mut state = self.currency.borrow_mut();
+            state.copy = None;
             state.swapped = None;
             ui.set_conversion(false);
             if view.is_some() {
@@ -67,7 +78,7 @@ impl App {
         view
     }
 
-    fn currency_view(&self, ui: &SearchPanel, query: &str) -> Option<CurrencyView> {
+    fn currency_view(&self, ui: &SearchPanel, query: &str) -> Option<ConversionView> {
         let parsed = beeline_currency::parse(query)?;
         let home = self.currency.borrow().home;
         if parsed.to.unwrap_or(home) == parsed.from {
@@ -82,9 +93,9 @@ impl App {
                         // Look again once the delay is over.
                         slint::Timer::single_shot(LOADING_DELAY - waited, || with_app(|app| app.refresh_conversion()));
                     }
-                    Some(CurrencyView::Loading { visible: waited >= LOADING_DELAY })
+                    Some(ConversionView::Loading { visible: waited >= LOADING_DELAY })
                 }
-                None => Some(CurrencyView::Unavailable),
+                None => Some(ConversionView::Unavailable),
             };
         };
         let conversion = convert(&parsed, rates, home)?;
@@ -94,15 +105,13 @@ impl App {
         ui.set_rate_source(source.into());
         ui.set_conversion(true);
         state.swapped = Some(parsed.swapped_text(conversion.to));
-        state.conversion = Some(conversion);
-        Some(CurrencyView::Converted)
+        state.copy = Some(conversion.copy_text(&self.number_format));
+        Some(ConversionView::Converted)
     }
 
-    /// Enter on a conversion: copies the converted amount. `false` if there is none.
+    /// Enter on a conversion: copies the result. `false` if there is none.
     pub(crate) fn copy_conversion(&self) -> bool {
-        let Some(copy) = self.currency.borrow().conversion.as_ref().map(|c| c.copy_text(&self.number_format)) else {
-            return false;
-        };
+        let Some(copy) = self.currency.borrow().copy.clone() else { return false };
         if self.copy(&copy)
             && let Some(ui) = self.ui.upgrade()
         {
@@ -112,7 +121,7 @@ impl App {
     }
 
     /// Swap button or Tab: reverses the conversion. The new values fade in (240 ms).
-    pub(crate) fn swap_currencies(&self) {
+    pub(crate) fn swap_conversion(&self) {
         let Some(swapped) = self.currency.borrow().swapped.clone() else { return };
         let Some(ui) = self.ui.upgrade() else { return };
         self.log(&format!("swapped to {swapped}"));
@@ -159,7 +168,7 @@ impl App {
         self.refresh_conversion();
     }
 
-    /// Shows a conversion in the search field again (new rates, loading delay over).
+    /// Shows a currency conversion in the search field again (new rates, loading delay over).
     fn refresh_conversion(&self) {
         if self.state.get() != State::Open || self.calc.borrow().open {
             return;
@@ -176,9 +185,9 @@ impl App {
         }
     }
 
-    pub(crate) fn reset_currency(&self, ui: &SearchPanel) {
+    pub(crate) fn reset_conversion(&self, ui: &SearchPanel) {
         let mut state = self.currency.borrow_mut();
-        state.conversion = None;
+        state.copy = None;
         state.swapped = None;
         ui.set_conversion(false);
         ui.set_swap_fade(false);

@@ -1,0 +1,17 @@
+[package]
+name = "beeline-convert"
+description = "Beeline's unit, time zone and number system conversion: query parser, tables and exact conversion. Pure Rust, no I/O."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# Regional number format and number display (shared with the calculator).
+beeline-calc.workspace = true
+# Exact decimal arithmetic for amounts and factors, see ADR-004.
+rust_decimal.workspace = true
+
+[lints]
+workspace = true

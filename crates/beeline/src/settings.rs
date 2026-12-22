@@ -19,7 +19,7 @@ impl App {
         if self.calc.borrow().open {
             self.reset_calculator(&ui);
         }
-        self.reset_currency(&ui);
+        self.reset_conversion(&ui);
         ui.set_winkey_on(self.config.borrow().windows_key);
         ui.set_autostart_on(self.autostart.get());
         ui.set_home_currency(self.config.borrow().home_currency.as_str().into());

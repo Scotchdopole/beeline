@@ -1,7 +1,7 @@
 # Beeline
 
 A minimalist, very fast launcher for Windows 11, inspired by macOS Spotlight.
-Tap the Windows key, type, press Enter. Beeline also calculates (`25 * (8 + 2)`) and converts currencies (`10 CZK to USD`) inline.
+Tap the Windows key, type, press Enter. Beeline also calculates (`25 * (8 + 2)`) and converts currencies (`10 CZK to USD`), units (`10 km to mi`), time zones (`3pm London to Tokyo`) and number systems (`255 to hex`) inline.
 
 **[Download Beeline](https://scotchdopole.github.io/beeline/)** for Windows 11. Free and open source.
 
@@ -25,6 +25,8 @@ its Start menu shortcuts, its registry entries, and its settings, history and sa
 | `word` | Apps and Windows settings pages; Enter opens, Ctrl+Shift+Enter opens as administrator (Windows asks first) |
 | `25 * (8 + 2)`, `sqrt(2)`, `15%` | The answer inline; Enter copies it, Tab opens the calculator |
 | `100 USD`, `€50 to CZK`, `10 GBP in JPY` | The converted amount from the European Central Bank's daily rates; Enter copies it, Tab swaps the direction |
+| `10 km to mi`, `72 °F in °C`, `500 MB to GiB`, `255 to hex` | The converted value; Enter copies it, Tab swaps |
+| `time in Tokyo`, `15:00 London to New York` | The time there, daylight saving time included |
 | `Beeline settings` | Windows key on/off, Start with Windows, home currency, update check |
 
 Esc closes the panel. The tray icon has Open, Settings, Pause Windows key and Quit.

@@ -1,6 +1,6 @@
 //! Regional number format chosen in Windows (Settings › Time & language › Language & region).
 
-use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_SDECIMAL, LOCALE_SGROUPING, LOCALE_STHOUSAND};
+use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_SDECIMAL, LOCALE_SGROUPING, LOCALE_SSHORTTIME, LOCALE_STHOUSAND};
 use windows_core::PCWSTR;
 
 /// How the user writes numbers, as Windows reports it.
@@ -22,6 +22,11 @@ pub fn number_separators() -> NumberSeparators {
         group: locale_text(LOCALE_STHOUSAND).unwrap_or_else(|| ",".into()),
         grouping: locale_text(LOCALE_SGROUPING).unwrap_or_else(|| "3;0".into()),
     }
+}
+
+/// Whether times are written as `3:00 PM` rather than `15:00`.
+pub fn twelve_hour_clock() -> bool {
+    locale_text(LOCALE_SSHORTTIME).is_some_and(|pattern| pattern.contains('h'))
 }
 
 fn locale_text(kind: u32) -> Option<String> {

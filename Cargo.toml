@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/beeline",
     "crates/beeline-calc",
+    "crates/beeline-convert",
     "crates/beeline-currency",
     "crates/beeline-platform",
     "crates/beeline-search",
@@ -21,6 +22,7 @@ repository = "https://github.com/Scotchdopole/beeline"
 
 [workspace.dependencies]
 beeline-calc = { path = "crates/beeline-calc" }
+beeline-convert = { path = "crates/beeline-convert" }
 beeline-currency = { path = "crates/beeline-currency" }
 beeline-platform = { path = "crates/beeline-platform" }
 beeline-search = { path = "crates/beeline-search" }

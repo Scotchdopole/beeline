@@ -18,6 +18,7 @@ crates/
                       icons, launching (normal/admin), HTTPS download (WinHTTP), autostart. The ONLY crate with `unsafe`.
   beeline-search/     index, fuzzy matcher, ranking, launch history. Pure Rust.
   beeline-calc/       lexer, parser, evaluator, formatting. Pure Rust, no I/O.
+  beeline-convert/    units, time zones, number systems: query parser, tables, exact conversion. Pure Rust, no I/O.
   beeline-currency/   query parser, currency table, exact conversion, formatting, rates and cache format. Pure Rust, no I/O.
   beeline-setup/      the installer: embeds the release beeline.exe (build.rs, `BEELINE_PAYLOAD`), copies it, adds shortcuts.
 scripts/package.ps1   builds dist\Beeline-Setup-<version>.exe and SHA256SUMS.txt
@@ -28,7 +29,7 @@ docs/                 specification, architecture, decisions
 spikes/               throwaway Phase 1 prototypes (not part of the product)
 ```
 
-Pure crates (`search`, `calc`, `currency`) are fully unit-testable without Windows UI. The rates download lives in
+Pure crates (`search`, `calc`, `convert`, `currency`) are fully unit-testable without Windows UI. The rates download lives in
 `beeline-platform::https_get`; the thread that schedules it in `beeline/src/rates.rs`.
 
 ## Threads
@@ -59,7 +60,8 @@ Known risk to verify in Phase 3: Windows foreground-lock rules may block `SetFor
 ## Query pipeline (per keystroke, UI thread)
 
 ```
-input ─┬─ currency parser ─► conversion (rates in memory) or loading / no-rates state
+input ─┬─ unit / time zone / number system parser ─► conversion
+       ├─ currency parser ─► conversion (rates in memory) or loading / no-rates state
        ├─ calc parser ─────► calculation result (+ calculator button)
        └─ search index ────► ranked apps + settings pages
 ```

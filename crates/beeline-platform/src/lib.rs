@@ -14,6 +14,7 @@ mod panel;
 mod region;
 mod setup;
 mod system;
+mod time_zones;
 mod watch;
 mod window;
 
@@ -25,9 +26,10 @@ pub use instance::{SingleInstance, show_running_instance};
 pub use launch::{LaunchError, open_app, open_settings};
 pub use listener::{Listener, ListenerStatus, TrayText, Trigger, ms_since_trigger};
 pub use panel::{Motion, PanelGeometry, PanelHost, window_available};
-pub use region::{NumberSeparators, number_separators};
+pub use region::{NumberSeparators, number_separators, twelve_hour_clock};
 pub use setup::{Dialog, InstallPaths, create_shortcut, message, open_github_page, quit_running_instance};
 pub use system::{SystemPreferences, system_preferences};
+pub use time_zones::TimeZones;
 pub use watch::AppWatcher;
 
 /// Errors from the platform layer.

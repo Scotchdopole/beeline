@@ -95,6 +95,11 @@ enum Notation {
 }
 
 impl Value {
+    /// A number to show the way the calculator does.
+    pub fn from_decimal(value: rust_decimal::Decimal) -> Value {
+        Value(Num::Exact(value))
+    }
+
     fn notation(&self) -> (bool, Notation) {
         let digits = Digits::from_num(self.0).rounded(SIGNIFICANT);
         let negative = digits.negative && !digits.is_zero();

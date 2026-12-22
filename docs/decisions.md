@@ -331,3 +331,18 @@ Windows. It is GPL-3.0, so only the approach was looked at; no code was taken.
   opened Beeline before, 8 of 8 after; Win + another key still doesn't open it. Not tested with a real Win+L.
 - The rest of the capture is already the same idea in both (low-level hook, a mask key to keep Start closed, a marker
   on our own injected keys), so nothing else changed.
+
+---
+
+## ADR-011 — Units, time zones and number systems
+
+**Status:** accepted (2026-12-22, requested by the owner)
+
+- **A crate of its own, `beeline-convert`,** pure like the calculator and the currencies, no new dependency. It returns
+  the finished texts; the app shows them in the currency row.
+- **Time zone rules come from Windows** (`EnumDynamicTimeZoneInformation`, `GetTimeZoneInformationForYear`), so they are
+  updated with Windows and nothing is bundled. They are read on a worker thread each time the panel opens (registry),
+  then kept in memory. The crate maps cities to Windows zone names. All 114 places were compared with the IANA database
+  in Node 26 for January and July 2026: no differences.
+- **Abbreviations with S or D are fixed offsets** (`EST` is UTC−5 in summer too). The row shows the offset used.
+- **Ambiguities:** `mb` means megabytes, as people type it; `IST` is India, `CST` US Central; `ton` the metric one.

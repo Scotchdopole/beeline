@@ -91,7 +91,7 @@ component PillButton inherits Rectangle {
     }
 }
 
-// Reverses a currency conversion (Tab).
+// Reverses a conversion (Tab).
 component SwapButton inherits Rectangle {
     callback clicked;
     height: 36px;
@@ -99,7 +99,7 @@ component SwapButton inherits Rectangle {
     border-radius: Theme.radius-button;
     background: touch.pressed ? Theme.fill-control-pressed : touch.has-hover ? Theme.fill-control-hover : Theme.fill-control;
     accessible-role: button;
-    accessible-label: "Swap currencies (Tab)";
+    accessible-label: "Swap (Tab)";
     accessible-action-default => { root.clicked(); }
     touch := TouchArea { clicked => { root.clicked(); } }
     content := HorizontalLayout {
@@ -498,7 +498,7 @@ export component SearchPanel inherits Window {
     // calculator button, or a quiet `hint` ("Can't divide by zero").
     in property <string> answer;
     in property <string> hint;
-    // Currency conversion: the rate row under the field, with Swap.
+    // Conversion: the row under the field, with Swap.
     in property <bool> conversion;
     in property <string> rate-line;
     in property <string> rate-source;
@@ -754,7 +754,7 @@ export component SearchPanel inherits Window {
                 background: Theme.stroke-hairline;
             }
 
-            // Currency conversion: the rate, where it comes from, and Swap.
+            // Conversion: the rate, where it comes from (or the units' names), and Swap.
             if root.conversion: HorizontalLayout {
                 height: 64px;
                 padding-top: 12px;

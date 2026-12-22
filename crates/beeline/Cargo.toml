@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 beeline-calc.workspace = true
+beeline-convert.workspace = true
 beeline-currency.workspace = true
 beeline-platform.workspace = true
 beeline-search.workspace = true
