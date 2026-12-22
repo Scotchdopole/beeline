@@ -15,15 +15,16 @@ Status: **draft for approval** (Phase 1). Requirements live in `specification.md
 crates/
   beeline/            binary: lifecycle, single instance, tray, settings, wiring, Slint UI (.slint files, design tokens)
   beeline-platform/   all Windows interop: keyboard hook, hotkey, window backdrop, app discovery,
-                      icons, launching (normal/admin), autostart. The ONLY crate with `unsafe`.
+                      icons, launching (normal/admin), HTTPS download (WinHTTP), autostart. The ONLY crate with `unsafe`.
   beeline-search/     index, fuzzy matcher, ranking, launch history. Pure Rust.
   beeline-calc/       lexer, parser, evaluator, formatting. Pure Rust, no I/O.
-  beeline-currency/   query parser, rate cache, provider trait + Frankfurter client.
+  beeline-currency/   query parser, currency table, exact conversion, formatting, rates and cache format. Pure Rust, no I/O.
 docs/                 specification, architecture, decisions
 spikes/               throwaway Phase 1 prototypes (not part of the product)
 ```
 
-Pure crates (`search`, `calc`, `currency` minus its HTTP client) are fully unit-testable without Windows UI.
+Pure crates (`search`, `calc`, `currency`) are fully unit-testable without Windows UI. The rates download lives in
+`beeline-platform::https_get`; the thread that schedules it in `beeline/src/rates.rs`.
 
 ## Threads
 
@@ -35,7 +36,8 @@ Pure crates (`search`, `calc`, `currency` minus its HTTP client) are fully unit-
 | **App watcher** | Waits on Start Menu folder changes and package events, then asks the indexer to refresh | channel to the indexer |
 | **History writer** | Writes `history.json` after each launch | channel from the UI thread |
 | **Launch** (one per launch) | `ShellExecuteEx`, which may wait for the UAC prompt | `invoke_from_event_loop` on failure |
-| **Network** | Exchange rates (≤ 1/day), update check (≤ 1/day) | `invoke_from_event_loop` |
+| **Rates** | Reads `rates.json`, downloads the ECB rates (≤ 1/day; after a failure again on panel open, ≤ every 15 min), writes `rates.json` | `invoke_from_event_loop`; panel opens send it a "check" over a channel |
+| **Network** (Phase 6) | Update check (≤ 1/day) | `invoke_from_event_loop` |
 
 The UI thread never blocks on disk, COM enumeration or the network.
 
@@ -51,18 +53,20 @@ Known risk to verify in Phase 3: Windows foreground-lock rules may block `SetFor
 ## Query pipeline (per keystroke, UI thread)
 
 ```
-input ─┬─ currency parser ─► conversion result (if rates cached)
+input ─┬─ currency parser ─► conversion (rates in memory) or loading / no-rates state
        ├─ calc parser ─────► calculation result (+ calculator button)
        └─ search index ────► ranked apps + settings pages
 ```
 
 A recognized calculation replaces the result list: its answer sits at the end of the search field (approved mockup);
-an incomplete expression falls through to the app search. Conversions (Phase 5) take the top slot, apps follow.
+an incomplete expression falls through to the app search. A recognized conversion is checked first and also
+replaces the result list (approved mockup): answer at the end of the field, one rate row with Swap under it. A query
+that isn't a conversion (unknown code, same currency, missing rate) goes on to the calculator and the search.
 
 ## Data on disk
 
 - `%APPDATA%\Beeline\config.toml` — settings (human-readable).
-- `%LOCALAPPDATA%\Beeline\` — `apps.json` (app list), `icons/` (one PNG per app and size), `history.json`; later `rates.json`, `logs/`.
+- `%LOCALAPPDATA%\Beeline\` — `apps.json` (app list), `icons/` (one PNG per app and size), `history.json`, `rates.json` (date, download time, rates as exact decimal strings); later `logs/`.
 
 ## Error handling and logging
 

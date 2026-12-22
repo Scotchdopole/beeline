@@ -41,3 +41,18 @@ pub fn calc_error(error: beeline_calc::CalcError) -> Option<&'static str> {
 
 /// Replaces the inline answer after Enter copied it.
 pub const COPIED: &str = "Copied";
+
+/// Under the rate line: where the rates come from and their date (`19 Dec 2026`).
+pub fn rate_source(date: &str, offline: bool) -> String {
+    if offline {
+        format!("Offline. Using saved rates from {date}.")
+    } else {
+        format!("European Central Bank rate from {date}")
+    }
+}
+
+/// While the first rates download, if it takes a moment.
+pub const RATES_LOADING: &str = "Loading rates";
+/// No rates saved yet and no connection.
+pub const RATES_UNAVAILABLE: &str = "Exchange rates aren\u{2019}t available yet";
+pub const RATES_UNAVAILABLE_DETAIL: &str = "Connect to the internet and Beeline loads them automatically.";

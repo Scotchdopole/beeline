@@ -74,12 +74,14 @@ UI: inline result + copy (Enter copies; the answer reads "Copied"), and a **calc
 | Item | Decision |
 |---|---|
 | Provider | **Frankfurter** (European Central Bank reference rates): free, no API key, ~30 major currencies, updated on ECB working days |
-| Fetching | At most once per day, on a background thread; cached on disk |
-| Staleness | Result shows the rate date; clearly labelled when outdated or offline |
-| Home currency | **EUR** (configurable) |
-| Query forms | `10 CZK to USD`, `10 czk in usd`, `10czk usd`, `10 € to $`, `£5 in Kč`, `10 USD` (→ home currency). `$` = USD. |
-| Swap | A button reverses the direction and recalculates instantly |
-| Errors | Unsupported code → no currency result; no network and no cache → clear "rates unavailable" state |
+| Fetching | At most once per day, on a background thread; cached in `rates.json`. A failed download is retried when the panel opens, at most every 15 minutes |
+| Staleness | The row under the field shows the rate date ("European Central Bank rate from 21 Dec 2026"); after a failed download saved rates read "Offline. Using saved rates from …" |
+| Home currency | **EUR** (fixed in Phase 5; the setting comes with the settings window) |
+| Query forms | `10 CZK to USD`, `10 czk in usd`, `10czk usd`, `10 € to $`, `£5 in Kč`, `10 USD` (→ home currency). Codes in any case; symbols before or after the amount: € $ (USD) £ ¥ (JPY) ₹ ₩ ₺ ₪ ₱ R$, Kč/kc, zł/zl, Ft, lei (`kr` is ambiguous and not accepted). `.` or `,` as decimal point. A query in the home currency without a target (`10 EUR`) is a normal search. |
+| Display | The answer sits at the end of the field (`= 0,44 USD`, regional format, the target currency's decimals; JPY, KRW, ISK none). The result list is replaced by one row: the rate (`1 CZK = 0,04372 USD`, 4 significant digits), its source and date, and **Swap** |
+| Keys | Enter copies the converted amount (number only, regional decimal point, no grouping); Tab swaps |
+| Swap | Rewrites the query as `10 USD to CZK` and recalculates instantly; the rate row fades back in (240 ms) |
+| Errors | Unsupported code → no currency result. No saved rates: "Loading rates" after 400 ms while the first download runs, then "Exchange rates aren’t available yet" with a wifi-off icon if it fails |
 
 ## 7. Visual design (approved 2026-12-20; full tokens in `docs/design-system.md`)
 

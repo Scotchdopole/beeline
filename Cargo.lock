@@ -441,6 +441,7 @@ name = "beeline"
 version = "0.1.0"
 dependencies = [
  "beeline-calc",
+ "beeline-currency",
  "beeline-platform",
  "beeline-search",
  "png",
@@ -455,6 +456,16 @@ name = "beeline-calc"
 version = "0.1.0"
 dependencies = [
  "rust_decimal",
+]
+
+[[package]]
+name = "beeline-currency"
+version = "0.1.0"
+dependencies = [
+ "beeline-calc",
+ "rust_decimal",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

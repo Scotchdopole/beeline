@@ -66,7 +66,8 @@ impl NumberFormat {
         if self.decimal == "," { "," } else { "." }
     }
 
-    fn grouped(&self, integer: &str) -> String {
+    /// Groups the digits of a whole number (`"1234567"` → `"1.234.567"`).
+    pub fn grouped(&self, integer: &str) -> String {
         if self.group_sizes.is_empty() || self.group.is_empty() {
             return integer.to_owned();
         }

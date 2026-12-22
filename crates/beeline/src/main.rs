@@ -1,10 +1,10 @@
 //! Beeline, a minimalist Windows 11 launcher.
 //!
-//! Phase 4 state: Beeline stays running in the background (tray icon, one copy
+//! Phase 5 state: Beeline stays running in the background (tray icon, one copy
 //! per user). A lone tap of the Windows key or Alt+Space opens the search panel,
 //! which finds installed apps and Settings pages and opens them, normally or as
-//! administrator, and answers calculations (with a calculator view). Currency
-//! conversion arrives in Phase 5.
+//! administrator, answers calculations (with a calculator view) and converts
+//! currencies with the European Central Bank's daily rates.
 //!
 //! `--background` starts without opening the panel. Set `BEELINE_DEBUG_TIMING=1`
 //! to print timings to stdout.
@@ -16,9 +16,11 @@
 
 mod calculator;
 mod catalog;
+mod currency;
 mod data;
 mod indexer;
 mod layout;
+mod rates;
 mod text;
 
 use std::cell::{Cell, RefCell};
@@ -38,7 +40,9 @@ use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, Shar
 
 use calculator::Calculator;
 use catalog::{Catalog, Target};
+use currency::{CurrencyState, CurrencyView};
 use indexer::{Indexer, Update};
+use rates::RatesService;
 
 /// Code generated from `ui/*.slint`; it is not held to this crate's lints.
 #[allow(clippy::all, clippy::unwrap_used, clippy::expect_used, clippy::undocumented_unsafe_blocks)]
@@ -135,6 +139,8 @@ fn run() -> Result<(), slint::PlatformError> {
         history: RefCell::new(History::default()),
         results: RefCell::new(Vec::new()),
         calc: RefCell::new(Calculator::default()),
+        currency: RefCell::new(CurrencyState::default()),
+        rates: RefCell::new(None),
         state: Cell::new(State::Hidden),
         generation: Cell::new(0),
     });
@@ -145,6 +151,7 @@ fn run() -> Result<(), slint::PlatformError> {
     ui.on_activate(|index, elevated| with_app(|app| app.activate(index, elevated)));
     ui.on_dismiss(|| with_app(|app| app.close()));
     ui.on_open_calculator(|| with_app(|app| app.open_calculator()));
+    ui.on_swap(|| with_app(|app| app.swap_currencies()));
     ui.on_calc_edited(|text: SharedString| with_app(|app| app.calc_evaluate(&text)));
     ui.on_calc_insert(|piece, anchor, cursor| with_app_or(cursor, |app| app.calc_insert(&piece, anchor, cursor)));
     ui.on_calc_commit(|| with_app_or(0, |app| app.calc_commit()));
@@ -187,6 +194,8 @@ struct App {
     /// Catalog positions of the rows shown.
     results: RefCell<Vec<usize>>,
     calc: RefCell<Calculator>,
+    currency: RefCell<CurrencyState>,
+    rates: RefCell<Option<RatesService>>,
     state: Cell<State>,
     /// Bumped whenever a pending close must not finish (the panel reopened).
     generation: Cell<u64>,
@@ -262,6 +271,9 @@ impl App {
         let indexer = Indexer::start(icon_size, |update| on_ui(move |app| app.apply(update)));
         *self.indexer.borrow_mut() = indexer;
 
+        let rates = RatesService::start(|update| on_ui(move |app| app.apply_rates(update)));
+        *self.rates.borrow_mut() = rates;
+
         if open_now {
             self.show(false);
         }
@@ -294,10 +306,15 @@ impl App {
         ui.set_message(SharedString::new());
         ui.set_notice_title(SharedString::new());
         ui.set_notice_detail(SharedString::new());
+        ui.set_notice_offline(false);
         self.reset_calculator(&ui);
         ui.set_height_duration(0);
         ui.set_panel_height(GEOMETRY.min_height);
         self.results.borrow_mut().clear();
+        self.reset_currency(&ui);
+        if let Some(rates) = self.rates.borrow().as_ref() {
+            rates.check();
+        }
 
         host.place_on_primary();
         host.animate_height(GEOMETRY.min_height, self.motion(0, EASE_STANDARD));
@@ -343,6 +360,7 @@ impl App {
             ui.set_lifted(true);
             self.reset_calculator(&ui);
             ui.set_height_duration(0);
+            self.reset_currency(&ui);
             ui.set_panel_height(GEOMETRY.min_height);
             ui.set_results(ModelRc::default());
         }
@@ -445,9 +463,35 @@ impl App {
         self.update_with(query, HEIGHT_MS, false);
     }
 
-    /// Shows what `query` finds: a calculation's answer, or apps and Settings pages.
+    /// Shows what `query` finds: a currency conversion, a calculation's answer, or
+    /// apps and Settings pages.
     fn update_with(&self, query: &str, duration_ms: u32, exit: bool) {
         let Some(ui) = self.ui.upgrade() else { return };
+        if let Some(view) = self.answer_currency(&ui, query) {
+            // A conversion replaces the calculator's answer and the results.
+            self.calc.borrow_mut().answer = None;
+            ui.set_hint(SharedString::new());
+            self.results.borrow_mut().clear();
+            ui.set_results(ModelRc::default());
+            ui.set_selected(0);
+            let (message, title, detail, height) = match view {
+                CurrencyView::Converted => ("", "", "", layout::conversion_height()),
+                CurrencyView::Loading { visible: true } => {
+                    (text::RATES_LOADING, "", "", layout::panel_height(0, true, false))
+                }
+                CurrencyView::Loading { visible: false } => ("", "", "", GEOMETRY.min_height),
+                CurrencyView::Unavailable => {
+                    ("", text::RATES_UNAVAILABLE, text::RATES_UNAVAILABLE_DETAIL, layout::panel_height(0, false, true))
+                }
+            };
+            ui.set_message(message.into());
+            ui.set_notice_offline(!title.is_empty());
+            ui.set_notice_title(title.into());
+            ui.set_notice_detail(detail.into());
+            self.set_height(height, duration_ms, exit);
+            return;
+        }
+        ui.set_notice_offline(false);
         if self.answer_query(&ui, query) {
             self.results.borrow_mut().clear();
             ui.set_results(ModelRc::default());
@@ -483,8 +527,8 @@ impl App {
     }
 
     fn activate(self: &Rc<Self>, index: i32, elevated: bool) {
-        // Enter on a calculation copies the result.
-        if self.copy_answer() {
+        // Enter on a calculation or a conversion copies the result.
+        if self.copy_answer() || self.copy_conversion() {
             return;
         }
         let Some(ui) = self.ui.upgrade() else { return };

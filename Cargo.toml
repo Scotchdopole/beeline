@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/beeline", "crates/beeline-calc", "crates/beeline-platform", "crates/beeline-search"]
+members = ["crates/beeline", "crates/beeline-calc", "crates/beeline-currency", "crates/beeline-platform", "crates/beeline-search"]
 # Throwaway prototypes are standalone crates, not part of the product.
 exclude = ["spikes"]
 
@@ -11,6 +11,7 @@ publish = false
 
 [workspace.dependencies]
 beeline-calc = { path = "crates/beeline-calc" }
+beeline-currency = { path = "crates/beeline-currency" }
 beeline-platform = { path = "crates/beeline-platform" }
 beeline-search = { path = "crates/beeline-search" }
 png = "0.18"

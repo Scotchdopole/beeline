@@ -25,6 +25,8 @@ features = [
     "Win32_Globalization",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
+    # HTTPS download of the exchange rates (WinHTTP, part of Windows).
+    "Win32_Networking_WinHttp",
     "Win32_Security",
     "Win32_Storage_EnhancedStorage",
     "Win32_Storage_FileSystem",

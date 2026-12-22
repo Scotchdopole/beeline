@@ -1,6 +1,6 @@
 //! Beeline's own files in `%LOCALAPPDATA%\Beeline`: the cached app list
-//! (`apps.json`), app icons (`icons\*.png`) and the launch history
-//! (`history.json`). Read and written on worker threads only.
+//! (`apps.json`), app icons (`icons\*.png`), the launch history (`history.json`)
+//! and the exchange rates (`rates.json`). Read and written on worker threads only.
 
 use std::fs;
 use std::io::Cursor;
@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 
+use beeline_currency::Rates;
 use beeline_platform::{IconPixels, InstalledApp};
 use beeline_search::History;
 use serde::{Deserialize, Serialize};
@@ -50,6 +51,18 @@ pub fn save_apps(apps: &[AppRecord]) {
     let file = AppsFile { version: APPS_VERSION, apps: apps.to_vec() };
     if let (Some(dir), Ok(bytes)) = (data_dir(), serde_json::to_vec(&file)) {
         write_replacing(&dir.join("apps.json"), &bytes);
+    }
+}
+
+/// The cached exchange rates and when they were downloaded (seconds since 1970).
+pub fn load_rates() -> Option<(Rates, u64)> {
+    let bytes = fs::read(data_dir()?.join("rates.json")).ok()?;
+    Rates::from_cache_json(&bytes).ok()
+}
+
+pub fn save_rates(rates: &Rates, fetched: u64) {
+    if let Some(dir) = data_dir() {
+        write_replacing(&dir.join("rates.json"), rates.to_cache_json(fetched).as_bytes());
     }
 }
 

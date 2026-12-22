@@ -77,6 +77,22 @@ Free, keyless (no secrets in the repo or on disk), ~30 major currencies, daily E
 per day on a worker thread and cached; results show the rate date. Alternatives (Czech National Bank; ExchangeRate-API /
 Open Exchange Rates) rejected for v1: similar coverage, or require API keys and have quotas.
 
+**Implemented in Phase 5** (`crates/beeline-currency`, `beeline-platform/src/http.rs`, `beeline/src/rates.rs`, 2026-12-22):
+- Download: `GET https://api.frankfurter.dev/v1/latest` through **WinHTTP** (part of Windows: system TLS, certificate
+  checks and proxy settings; no new crate, only the `Win32_Networking_WinHttp` feature of `windows`). HTTPS only,
+  redirects never downgrade to HTTP, 10 s timeout per step, answers over 64 KB rejected, user agent `Beeline`. No
+  key, no user data: the request is the same for everyone. (`api.frankfurter.app` now redirects to `.dev`.)
+- The answer is validated before use: euro base, `YYYY-MM-DD` date, every rate positive and below 10⁹; currencies
+  Beeline doesn't know are skipped. Rates are read from the JSON text into `rust_decimal` exactly (no `f64`).
+- Conversions go through the euro (`amount × to ÷ from`) in exact decimals, rounded half away from zero to the
+  target currency's ISO minor units; a result too small for them keeps two significant digits instead of `0,00`.
+  Amounts are limited to 15 whole and 10 fractional digits, queries to 64 characters.
+- Schedule: the cached rates load at start; a download runs when none happened today (UTC day), and after a
+  failure again when the panel opens, at most every 15 minutes. Debug builds can point it elsewhere with
+  `BEELINE_RATES_HOST` to test the offline states; release builds can't.
+- Measured: live download 435 ms on this PC; per-keystroke check (release, `examples/bench.rs`, 110 prefixes × 200)
+  **0.6 µs average, 17.5 µs worst**. A randomised test feeds 50,000 strings without a panic.
+
 ---
 
 ## ADR-004 — Calculator: hand-written parser, exact decimal arithmetic

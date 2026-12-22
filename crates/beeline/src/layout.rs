@@ -10,9 +10,16 @@ const ROW: f32 = 48.0;
 const GAP: f32 = 2.0;
 const MESSAGE: f32 = 54.0;
 const NOTICE: f32 = 72.0;
+/// The conversion row: rate line, source line and Swap.
+const CONVERSION: f32 = 64.0;
 
 pub const MIN_PANEL_HEIGHT: f32 = FIELD;
 pub const MAX_PANEL_HEIGHT: f32 = FIELD + DIVIDER + 2.0 * INSET + 6.0 * ROW + 5.0 * GAP;
+
+/// Height with the conversion row under the search field.
+pub const fn conversion_height() -> f32 {
+    FIELD + DIVIDER + CONVERSION
+}
 
 // Calculator view.
 const CALC_HEADER: f32 = 56.0;
@@ -65,5 +72,6 @@ mod tests {
         assert_eq!(calculator_height(false), 207.0);
         assert_eq!(calculator_height(true), 423.0);
         assert_eq!(WINDOW_MAX_HEIGHT, 423.0);
+        assert_eq!(conversion_height(), 129.0);
     }
 }

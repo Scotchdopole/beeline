@@ -19,7 +19,7 @@ pub struct Calculator {
     pub keypad: bool,
     history: Vec<CalcEntry>,
     /// Result of the calculation typed in the search field.
-    answer: Option<Value>,
+    pub answer: Option<Value>,
     /// Result of the expression in the calculator view.
     value: Option<Value>,
 }
@@ -55,7 +55,7 @@ impl App {
         true
     }
 
-    fn copy(&self, text: &str) -> bool {
+    pub(crate) fn copy(&self, text: &str) -> bool {
         let copied = self.host.borrow().as_ref().is_some_and(|host| host.copy_text(text));
         self.log(if copied { "copied" } else { "clipboard busy" });
         copied
