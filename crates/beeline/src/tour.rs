@@ -28,6 +28,8 @@ enum Body {
     /// Only the field, with the answer at its end.
     Field,
     Conversion,
+    /// The empty field with the song under it: the real one, or a sample.
+    Song,
 }
 
 struct Step {
@@ -45,6 +47,7 @@ const STEPS: [Step; text::TOUR.len()] = [
     Step { body: Body::Field, live: false, examples: &["25 * (8 + 2)", "200 + 15%", "sqrt(2)"] },
     Step { body: Body::Conversion, live: false, examples: &["10 km to mi", "100 USD to CZK", "3pm London to Tokyo", "255 to hex"] },
     Step { body: Body::Result, live: false, examples: &["timer 10m", "restart", "shut down"] },
+    Step { body: Body::Song, live: false, examples: &[] },
     Step { body: Body::Result, live: true, examples: &["beeline settings"] },
 ];
 
@@ -77,8 +80,14 @@ impl App {
             Body::Result => layout::panel_height(1, false, false),
             Body::Field => GEOMETRY.min_height,
             Body::Conversion => layout::conversion_height(),
+            Body::Song => GEOMETRY.min_height + layout::MEDIA_STRIP,
         };
         Some(body + layout::TOUR_CAPTION)
+    }
+
+    /// The step about media: the only one with a song in it.
+    pub(crate) fn tour_shows_song(&self) -> bool {
+        self.tour.borrow().step.is_some_and(|index| step(index).body == Body::Song)
     }
 
     /// Most results shown at once.

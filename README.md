@@ -28,9 +28,10 @@ its Start menu shortcuts, its registry entries, and its settings, history and sa
 | `10 km to mi`, `72 °F in °C`, `500 MB to GiB`, `255 to hex` | The converted value; Enter copies it, Tab swaps |
 | `time in Tokyo`, `15:00 London to New York` | The time there, daylight saving time included |
 | `timer 10m`, `timer 1h 30m`, `timer` | A timer with an alarm; `timer` alone lists the running ones, Enter cancels. Running timers also show under the search field |
+| `play`, `pause`, `next`, `previous` | The buttons of the current media player. With nothing typed, the song shows under the search field |
 | `shut down`, `restart` | Asks first; a second Enter confirms |
 | `tutorial` | The introduction from the first launch again |
-| `Beeline settings` | Windows key on/off, Start with Windows, home currency, update check |
+| `Beeline settings` | Windows key on/off, Start with Windows, home currency, media controls (system-wide, Spotify only or off), update check |
 
 Esc closes the panel. The tray icon has Open, Settings, How to use Beeline, Pause Windows key and Quit.
 

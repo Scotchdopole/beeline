@@ -35,6 +35,7 @@ A small application that works exceptionally well beats a large unfinished one.
 
 3. **Shut down and Restart** (also found as "power off", "reboot" …).
 4. **Timers** (`timer 10m`), see below.
+5. **Media buttons** (`play`, `pause`, `next`, `previous`), see below.
 
 Not in v1: files, folders, web search, other system commands.
 
@@ -62,10 +63,18 @@ Not in v1: files, folders, web search, other system commands.
 - At the end: a tray notification and the alarm sound set in Windows, once.
 - Kept while Beeline runs, not written to disk: quitting Beeline or restarting the PC ends them.
 
+### Media controls
+
+- A row under the empty search field shows the cover, song and artist that is playing or paused (a note if the player sends no cover; wide video pictures are cropped to their middle), with previous, pause and next (only the buttons its player offers). It goes away while something is typed, so results never move because of a song; running timers stay above it.
+- `play`, `pause`, `next` (or `skip`) and `previous` find the same buttons; Enter presses one and closes the panel. They only show while they can do something, and are not recorded in the launch history.
+- **Setting "Media controls"**: *System-wide* (default; the player Windows treats as the current one), *Spotify only* (the Spotify app; its web player counts as the browser) or *Off*.
+- Through Windows' own media controls: no account, no network. Read only while the panel is open. Titles and covers stay in memory, never logged, saved or sent.
+- No volume or song search.
+
 ### Introduction
 
 - Shown the first time Beeline opens, until it was on screen for three seconds or was skipped; `tour_seen` in Beeline's settings file remembers it. "How to use Beeline" in the tray menu, or in the search (also `tutorial`), shows it again.
-- Six steps: the keys, search, calculator, conversions, timers and power, settings. The panel types examples into its own field and shows the real results; a caption at the bottom explains them.
+- Seven steps: the keys, search, calculator, conversions, timers and power, media, settings. The media step shows the song that is playing, or a sample when there is none. The panel types examples into its own field and shows the real results; a caption at the bottom explains them.
 - Enter or → goes on, ← back, Esc skips. Nothing shown in it can be opened, copied, started or shut down.
 - With Windows' animations off, examples appear at once and the key doesn't move.
 
@@ -139,6 +148,7 @@ They use the same row, Enter (copy) and Tab (Swap) as currencies, need no intern
   - *Open with the Windows key* (on by default; Alt+Space always works).
   - *Start with Windows* (off by default).
   - *Home currency* (EUR by default).
+  - *Media controls*: System-wide (default), Spotify only or Off.
 - Settings are kept in a human-readable `config.toml` in `%APPDATA%\Beeline\`.
 - **Start with Windows** (optional, off until enabled): per-user `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` entry, removed when disabled.
 - Single instance: launching Beeline again just shows the panel.

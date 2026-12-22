@@ -375,3 +375,23 @@ Windows. It is GPL-3.0, so only the approach was looked at; no code was taken.
 - **Fixed along the way:** hiding the window at the start deactivated it, and the close queued for that closed the panel
   that opened right after (0.2 s after every start without `--background`, also in 0.1.0). Losing the focus now only
   counts while the panel is open.
+
+---
+
+## ADR-014 — Media controls through Windows, not Spotify's API
+
+**Status:** accepted (2026-12-22, requested by the owner)
+
+- **`GlobalSystemMediaTransportControlsSessionManager`** (Windows.Media.Control) works with Spotify, browsers and every other
+  player that reports to Windows, without a sign-in or network. It is part of the `windows` crate already in use (one more
+  feature, no new dependency) and needs no `unsafe`.
+- **Spotify's Web API was dropped:** its free tier allows five users per app and the other one needs a registered,
+  verified business (December 2026).
+- **"Spotify only"** picks the session by its app id: `Spotify.exe` or the Microsoft Store package.
+- Microsoft lists a `globalMediaControl` capability for packaged apps; without a package, access was granted on Windows 11.
+- **Looking twice a second while the panel is open** instead of event handlers: nothing runs while Beeline is hidden, and
+  every call has a time limit, so a player that hangs can't hold it up.
+- **Covers** are decoded and scaled by Windows (`BitmapDecoder`) on the media thread, for a new song and for three seconds after
+  it, because players often send the title before its cover. The corners are rounded in the picture: Slint's software
+  renderer only clips to rectangles.
+- Tried with a silent test player. The buttons were **not** tried with Spotify itself.

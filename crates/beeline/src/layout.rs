@@ -24,17 +24,20 @@ pub const fn conversion_height() -> f32 {
 /// The running timers under the search field, with their divider.
 pub const TIMER_STRIP: f32 = DIVIDER + 36.0;
 
+/// What is playing, under the empty search field, with its divider.
+pub const MEDIA_STRIP: f32 = DIVIDER + 44.0;
+
 /// The tour's caption at the bottom of the panel.
 pub const TOUR_CAPTION: f32 = 84.0;
 /// The tour's first step: the search field and the keys that open Beeline.
 pub const TOUR_KEYS: f32 = FIELD + DIVIDER + 120.0;
 
-// Settings view: header, four 64 px rows in the list inset, footer.
+// Settings view: header, five 64 px rows in the list inset, footer.
 const SETTING_ROW: f32 = 64.0;
 const SETTINGS_FOOTER: f32 = 40.0;
 
 pub const fn settings_height() -> f32 {
-    56.0 + DIVIDER + 2.0 * INSET + 4.0 * SETTING_ROW + 3.0 * GAP + DIVIDER + SETTINGS_FOOTER
+    56.0 + DIVIDER + 2.0 * INSET + 5.0 * SETTING_ROW + 4.0 * GAP + DIVIDER + SETTINGS_FOOTER
 }
 
 // Calculator view.
@@ -53,8 +56,8 @@ pub const fn calculator_height(keypad: bool) -> f32 {
     CALC_HEADER + DIVIDER + body + keys
 }
 
-/// The windows are sized for the tallest panel: the calculator with its keypad.
-pub const WINDOW_MAX_HEIGHT: f32 = calculator_height(true);
+/// The windows are sized for the tallest panel: the settings.
+pub const WINDOW_MAX_HEIGHT: f32 = settings_height();
 
 /// Height for `rows` results, plus the one-line no-match `message` (only when
 /// there are no rows) or the two-line launch-failure `notice` under the rows.
@@ -88,8 +91,9 @@ mod tests {
         const { assert!(MAX_PANEL_HEIGHT + TIMER_STRIP <= WINDOW_MAX_HEIGHT) };
         assert_eq!(calculator_height(false), 207.0);
         assert_eq!(calculator_height(true), 423.0);
-        assert_eq!(WINDOW_MAX_HEIGHT, 423.0);
+        const { assert!(calculator_height(true) <= WINDOW_MAX_HEIGHT) };
+        assert_eq!(WINDOW_MAX_HEIGHT, 442.0);
         assert_eq!(conversion_height(), 129.0);
-        assert_eq!(settings_height(), 376.0);
+        assert_eq!(settings_height(), 442.0);
     }
 }

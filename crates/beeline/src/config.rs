@@ -7,7 +7,44 @@
 use std::path::PathBuf;
 use std::sync::mpsc;
 
+use beeline_platform::MediaSource;
+
 use crate::data::write_replacing;
+
+/// Whose song shows under the search field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Media {
+    System,
+    Spotify,
+    Off,
+}
+
+impl Media {
+    const ALL: [Media; 3] = [Media::System, Media::Spotify, Media::Off];
+
+    /// As written in the settings file.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Spotify => "spotify",
+            Self::Off => "off",
+        }
+    }
+
+    pub fn source(self) -> Option<MediaSource> {
+        match self {
+            Self::System => Some(MediaSource::System),
+            Self::Spotify => Some(MediaSource::Spotify),
+            Self::Off => None,
+        }
+    }
+
+    pub fn step(self, delta: i32) -> Self {
+        let count = Self::ALL.len() as i32;
+        let position = Self::ALL.iter().position(|media| *media == self).unwrap_or(0) as i32;
+        Self::ALL.get((position + delta).rem_euclid(count) as usize).copied().unwrap_or(Self::System)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
@@ -15,6 +52,8 @@ pub struct Config {
     pub windows_key: bool,
     /// ISO code conversions without a target go to.
     pub home_currency: String,
+    /// Which player the media controls follow.
+    pub media: Media,
     /// Once a day, ask GitHub whether a newer version is out.
     pub check_updates: bool,
     /// The introduction was shown; `false` shows it on the next start.
@@ -23,7 +62,13 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Self { windows_key: true, home_currency: "EUR".into(), check_updates: true, tour_seen: false }
+        Self {
+            windows_key: true,
+            home_currency: "EUR".into(),
+            media: Media::System,
+            check_updates: true,
+            tour_seen: false,
+        }
     }
 }
 
@@ -62,6 +107,12 @@ impl Config {
                     "false" => config.tour_seen = false,
                     _ => {}
                 },
+                "media" => {
+                    let key = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or("");
+                    if let Some(media) = Media::ALL.into_iter().find(|media| media.key() == key) {
+                        config.media = media;
+                    }
+                }
                 "home_currency" => {
                     let code = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or("");
                     if let Some(currency) = beeline_currency::by_code(code) {
@@ -81,11 +132,17 @@ impl Config {
              windows_key = {}\n\n\
              # Amounts typed without a target currency convert to this one (ISO code, e.g. \"EUR\").\n\
              home_currency = \"{}\"\n\n\
+             # Whose song shows under the search field: \"system\" (any app), \"spotify\" or \"off\".\n\
+             media = \"{}\"\n\n\
              # Once a day, ask GitHub whether a newer version of Beeline is out (nothing is downloaded).\n\
              check_updates = {}\n\n\
              # The introduction was shown. false shows it again the next time Beeline opens.\n\
              tour_seen = {}\n",
-            self.windows_key, self.home_currency, self.check_updates, self.tour_seen
+            self.windows_key,
+            self.home_currency,
+            self.media.key(),
+            self.check_updates,
+            self.tour_seen
         )
     }
 }
@@ -127,9 +184,22 @@ mod tests {
 
     #[test]
     fn reads_back_what_it_writes() {
-        let config = Config { windows_key: false, home_currency: "CZK".into(), check_updates: false, tour_seen: true };
+        let config = Config {
+            windows_key: false,
+            home_currency: "CZK".into(),
+            media: Media::Spotify,
+            check_updates: false,
+            tour_seen: true,
+        };
         assert_eq!(Config::parse(&config.to_text()), config);
         assert_eq!(Config::parse(&Config::default().to_text()), Config::default());
+    }
+
+    #[test]
+    fn steps_through_the_media_choices() {
+        assert_eq!(Media::System.step(1), Media::Spotify);
+        assert_eq!(Media::Off.step(1), Media::System);
+        assert_eq!(Media::System.step(-1), Media::Off);
     }
 
     #[test]
@@ -138,7 +208,7 @@ mod tests {
         let expected = Config { windows_key: false, home_currency: "USD".into(), ..Config::default() };
         assert_eq!(Config::parse(text), expected);
         // Bad values keep the defaults.
-        let text = "windows_key = yes\nhome_currency = \"XYZ\"\nhome_currency = CZK\n";
+        let text = "windows_key = yes\nmedia = \"radio\"\nhome_currency = \"XYZ\"\nhome_currency = CZK\n";
         assert_eq!(Config::parse(text), Config::default());
         assert_eq!(Config::parse(""), Config::default());
     }

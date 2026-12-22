@@ -52,7 +52,7 @@ pub struct InstalledApp {
 }
 
 /// Icon pixels, RGBA with premultiplied alpha, rows top to bottom.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IconPixels {
     pub width: u32,
     pub height: u32,

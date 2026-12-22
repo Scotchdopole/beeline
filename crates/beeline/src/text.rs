@@ -1,6 +1,8 @@
 //! Every word Beeline shows, in one place (English only).
 
-use beeline_platform::{PowerAction, TrayText};
+use beeline_platform::{MediaKey, PowerAction, TrayText};
+
+use crate::config::Media;
 
 /// The introduction, in the search and in the tray menu.
 pub const HOW_TO_USE: &str = "How to use Beeline";
@@ -70,6 +72,29 @@ pub const OPEN: &str = "Open";
 pub const CONTINUE: &str = "Continue";
 pub const CONFIRM: &str = "Confirm";
 
+/// What Enter does with a media result.
+pub fn media_action(key: MediaKey) -> &'static str {
+    match key {
+        MediaKey::Previous => "Skip back",
+        MediaKey::Play => "Play",
+        MediaKey::Pause => "Pause",
+        MediaKey::Next => "Skip",
+    }
+}
+
+pub fn song(title: &str, artist: &str) -> String {
+    if artist.is_empty() { title.to_owned() } else { format!("{title}, {artist}") }
+}
+
+/// The "Media controls" setting: its value and what it means.
+pub fn media_setting(media: Media) -> (&'static str, &'static str) {
+    match media {
+        Media::System => ("System-wide", "Shows what any app is playing, with pause and skip."),
+        Media::Spotify => ("Spotify only", "Shows what the Spotify app is playing, with pause and skip."),
+        Media::Off => ("Off", "What is playing isn\u{2019}t shown."),
+    }
+}
+
 pub const START: &str = "Start";
 pub const CANCEL: &str = "Cancel";
 
@@ -111,14 +136,18 @@ fn length(seconds: u64) -> String {
 }
 
 /// The introduction: title and explanation of each step.
-pub const TOUR: [(&str, &str); 6] = [
+pub const TOUR: [(&str, &str); 7] = [
     ("Tap the Windows key", "Beeline opens, wherever you are. Another tap or Esc closes it. Shortcuts like Win+E keep working."),
     ("Type a few letters, press Enter", "Opens apps and Windows settings. Ctrl+Shift+Enter opens an app as administrator."),
     ("Calculate as you type", "Enter copies the answer. Tab opens the calculator with its history."),
     ("Convert money, units and time", "Lengths, weights, data, temperatures, time zones, hex and more. Tab swaps the direction."),
     ("Set a timer, restart or shut down", "Type timer to see what is running. Restarting asks for a second Enter first."),
+    ("Control your music", "The song playing in any app shows here. Or type pause, next or play."),
     ("Make it yours", "Start with Windows, home currency and more. For this introduction again, type tutorial."),
 ];
+
+/// Title and artist in the step about media while nothing plays.
+pub const TOUR_SONG: (&str, &str) = ("Your song", "Its artist");
 
 /// The first step while the Windows key is left to Windows.
 pub const TOUR_WITHOUT_WINKEY: (&str, &str) =

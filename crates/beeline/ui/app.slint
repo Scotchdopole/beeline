@@ -210,6 +210,27 @@ component TimerStrip inherits Rectangle {
     }
 }
 
+// Previous, pause or next in the media row: a pictogram of Windows' icon font.
+component MediaButton inherits Rectangle {
+    callback clicked;
+    in property <string> glyph;
+    in property <string> label;
+    width: 36px;
+    height: 32px;
+    border-radius: Theme.radius-button;
+    background: touch.pressed ? Theme.fill-control-pressed : touch.has-hover ? Theme.fill-control-hover : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    Text {
+        text: root.glyph;
+        font-family: Theme.font-icons;
+        font-size: 15px;
+        color: Theme.text-secondary;
+    }
+}
+
 // Reverses a conversion (Tab).
 component SwapButton inherits Rectangle {
     callback clicked;
@@ -417,6 +438,7 @@ component ResultItem inherits Rectangle {
                 font-family: Theme.font-text;
                 font-size: 12px;
                 color: Theme.text-muted;
+                overflow: elide;
             }
         }
         if root.selected: HorizontalLayout {
@@ -469,12 +491,16 @@ component Toggle inherits Rectangle {
     }
 }
 
-// The home currency: its code between two arrows (← → on the keyboard).
-component CurrencyStepper inherits Rectangle {
-    in property <string> code;
+// A setting with several values: the current one between two arrows (← → on the keyboard).
+component Stepper inherits Rectangle {
+    in property <string> value;
+    // For screen readers: "currency".
+    in property <string> what;
+    // The value is a code of three capitals, set larger and wider than words.
+    in property <bool> code;
     callback step(int);
     height: 36px;
-    width: 116px;
+    width: root.code ? 116px : 168px;
     border-radius: Theme.radius-button;
     background: Theme.fill-control;
     HorizontalLayout {
@@ -483,7 +509,7 @@ component CurrencyStepper inherits Rectangle {
             border-radius: Theme.radius-button;
             background: prev-touch.pressed ? Theme.fill-control-pressed : prev-touch.has-hover ? Theme.fill-control-hover : transparent;
             accessible-role: button;
-            accessible-label: "Previous currency";
+            accessible-label: "Previous " + root.what;
             accessible-action-default => { root.step(-1); }
             prev-touch := TouchArea { clicked => { root.step(-1); } }
             Path {
@@ -501,11 +527,11 @@ component CurrencyStepper inherits Rectangle {
         }
         Text {
             horizontal-stretch: 1;
-            text: root.code;
-            font-family: Theme.font-display;
-            font-size: 15px;
+            text: root.value;
+            font-family: root.code ? Theme.font-display : Theme.font-text;
+            font-size: root.code ? 15px : 13px;
             font-weight: 600;
-            letter-spacing: 0.6px;
+            letter-spacing: root.code ? 0.6px : 0px;
             color: Theme.text-primary;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -515,7 +541,7 @@ component CurrencyStepper inherits Rectangle {
             border-radius: Theme.radius-button;
             background: next-touch.pressed ? Theme.fill-control-pressed : next-touch.has-hover ? Theme.fill-control-hover : transparent;
             accessible-role: button;
-            accessible-label: "Next currency";
+            accessible-label: "Next " + root.what;
             accessible-action-default => { root.step(1); }
             next-touch := TouchArea { clicked => { root.step(1); } }
             Path {
@@ -631,6 +657,17 @@ export component SearchPanel inherits Window {
     in property <[string]> timers-left;
     in property <string> timers-note;
 
+    // What is playing, while nothing is typed.
+    in property <bool> media-shown;
+    in property <string> media-title;
+    in property <string> media-artist;
+    in property <bool> media-has-cover;
+    in property <image> media-cover;
+    in property <bool> media-playing;
+    in property <bool> media-can-pause;
+    in property <bool> media-can-previous;
+    in property <bool> media-can-next;
+
     // Introduction: the panel types examples itself, the caption explains them.
     in property <bool> tour-open;
     // Its first step: the keys that open Beeline.
@@ -646,6 +683,8 @@ export component SearchPanel inherits Window {
     in property <bool> winkey-on: true;
     in property <bool> autostart-on;
     in property <string> home-currency: "EUR";
+    in property <string> media-setting;
+    in property <string> media-setting-detail;
     in property <string> version;
     in property <bool> updates-on: true;
     // A newer version found on GitHub (empty: none).
@@ -669,6 +708,9 @@ export component SearchPanel inherits Window {
     callback activate(int, bool);
     callback dismiss();
     callback list-timers();
+    callback media-previous();
+    callback media-play-pause();
+    callback media-next();
     callback tour-next();
     callback tour-previous();
     callback tour-end();
@@ -686,6 +728,7 @@ export component SearchPanel inherits Window {
     callback toggle-winkey();
     callback toggle-autostart();
     callback step-currency(int);
+    callback step-media(int);
     callback toggle-updates();
     callback open-release-page();
     callback toggle-keypad();
@@ -784,11 +827,16 @@ export component SearchPanel inherits Window {
                 padding-right: 14px;
                 spacing: 14px;
 
-                VerticalLayout {
-                    alignment: center;
+                // The glass itself fills two thirds of its box, so the box reaches past this
+                // column. The circle (centre 10.5 of 24) is what sits in the middle of the
+                // row; the handle hangs below it.
+                Rectangle {
+                    width: 20px;
                     Path {
-                        width: 20px;
-                        height: 20px;
+                        x: (parent.width - self.width) / 2;
+                        y: parent.height / 2 - self.height * 10.5 / 24;
+                        width: 26px;
+                        height: 26px;
                         viewbox-width: 24;
                         viewbox-height: 24;
                         commands: "M17 10.5 A6.5 6.5 0 1 0 4 10.5 A6.5 6.5 0 1 0 17 10.5 Z M15.5 15.5 L20 20";
@@ -910,6 +958,78 @@ export component SearchPanel inherits Window {
                 left: root.timers-left;
                 note: root.timers-note;
                 clicked => { root.list-timers(); }
+            }
+
+            if root.media-shown: Rectangle {
+                height: 1px;
+                background: Theme.stroke-hairline;
+            }
+
+            // The song, with the buttons its player offers.
+            if root.media-shown: HorizontalLayout {
+                height: 44px;
+                padding-left: Theme.text-inset;
+                padding-right: 14px;
+                spacing: 14px;
+                // As wide as the search icon above it; the cover is centred on it, which
+                // puts it in line with the icons of the results.
+                Rectangle {
+                    width: 20px;
+                    if root.media-has-cover: Image {
+                        x: (parent.width - self.width) / 2;
+                        width: Theme.icon-size;
+                        height: Theme.icon-size;
+                        source: root.media-cover;
+                    }
+                    // No cover: a note.
+                    if !root.media-has-cover: Text {
+                        text: "\u{E8D6}";
+                        font-family: Theme.font-icons;
+                        font-size: 16px;
+                        color: Theme.text-muted;
+                    }
+                }
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    alignment: start;
+                    spacing: 12px;
+                    Text {
+                        text: root.media-title;
+                        font-family: Theme.font-text;
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Theme.text-primary;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    if root.media-artist != "": Text {
+                        text: root.media-artist;
+                        font-family: Theme.font-text;
+                        font-size: 12px;
+                        color: Theme.text-muted;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 2px;
+                    if root.media-can-previous: VerticalLayout {
+                        alignment: center;
+                        MediaButton { glyph: "\u{E892}"; label: "Previous track"; clicked => { root.media-previous(); } }
+                    }
+                    if root.media-can-pause: VerticalLayout {
+                        alignment: center;
+                        MediaButton {
+                            glyph: root.media-playing ? "\u{E769}" : "\u{E768}";
+                            label: root.media-playing ? "Pause" : "Play";
+                            clicked => { root.media-play-pause(); }
+                        }
+                    }
+                    if root.media-can-next: VerticalLayout {
+                        alignment: center;
+                        MediaButton { glyph: "\u{E893}"; label: "Next track"; clicked => { root.media-next(); } }
+                    }
+                }
             }
 
             if root.results.length > 0 || root.message != "" || root.conversion: Rectangle {
@@ -1149,11 +1269,11 @@ export component SearchPanel inherits Window {
                         return accept;
                     }
                     if (event.text == Key.DownArrow || event.text == Key.Tab) {
-                        root.settings-row = Math.mod(root.settings-row + 1, 4);
+                        root.settings-row = Math.mod(root.settings-row + 1, 5);
                         return accept;
                     }
                     if (event.text == Key.UpArrow || event.text == Key.Backtab) {
-                        root.settings-row = Math.mod(root.settings-row + 3, 4);
+                        root.settings-row = Math.mod(root.settings-row + 4, 5);
                         return accept;
                     }
                     if (event.text == Key.LeftArrow && root.settings-row == 2) {
@@ -1164,11 +1284,20 @@ export component SearchPanel inherits Window {
                         root.step-currency(1);
                         return accept;
                     }
+                    if (event.text == Key.LeftArrow && root.settings-row == 3) {
+                        root.step-media(-1);
+                        return accept;
+                    }
+                    if (event.text == Key.RightArrow && root.settings-row == 3) {
+                        root.step-media(1);
+                        return accept;
+                    }
                     if (event.text == Key.Return || event.text == " ") {
                         if (root.settings-row == 0) { root.toggle-winkey(); }
                         if (root.settings-row == 1) { root.toggle-autostart(); }
                         if (root.settings-row == 2) { root.step-currency(1); }
-                        if (root.settings-row == 3) { root.toggle-updates(); }
+                        if (root.settings-row == 3) { root.step-media(1); }
+                        if (root.settings-row == 4) { root.toggle-updates(); }
                         return accept;
                     }
                     reject
@@ -1276,8 +1405,10 @@ export component SearchPanel inherits Window {
                                 root.settings-row = 2;
                                 settings-keys.focus();
                             }
-                            CurrencyStepper {
-                                code: root.home-currency;
+                            Stepper {
+                                value: root.home-currency;
+                                what: "currency";
+                                code: true;
                                 step(delta) => {
                                     root.settings-row = 2;
                                     root.step-currency(delta);
@@ -1286,12 +1417,31 @@ export component SearchPanel inherits Window {
                             }
                         }
                         SettingRow {
-                            title: "Check for updates";
-                            detail: "Once a day, Beeline asks GitHub whether a new version is out.";
+                            title: "Media controls";
+                            detail: root.media-setting-detail;
                             selected: root.settings-row == 3;
                             motion: root.motion;
                             clicked => {
                                 root.settings-row = 3;
+                                settings-keys.focus();
+                            }
+                            Stepper {
+                                value: root.media-setting;
+                                what: "choice";
+                                step(delta) => {
+                                    root.settings-row = 3;
+                                    root.step-media(delta);
+                                    settings-keys.focus();
+                                }
+                            }
+                        }
+                        SettingRow {
+                            title: "Check for updates";
+                            detail: "Once a day, Beeline asks GitHub whether a new version is out.";
+                            selected: root.settings-row == 4;
+                            motion: root.motion;
+                            clicked => {
+                                root.settings-row = 4;
                                 root.toggle-updates();
                                 settings-keys.focus();
                             }

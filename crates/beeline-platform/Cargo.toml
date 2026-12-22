@@ -18,6 +18,11 @@ features = [
     "ApplicationModel",
     "Foundation",
     "Foundation_Numerics",
+    # Song covers: decoded and scaled by Windows.
+    "Graphics_Imaging",
+    # What other apps are playing, and their play, pause and skip buttons.
+    "Media_Control",
+    "Storage_Streams",
     "System",
     "UI",
     "UI_Composition",

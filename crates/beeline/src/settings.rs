@@ -1,4 +1,5 @@
-//! The settings view: Windows key, Start with Windows, home currency.
+//! The settings view: Windows key, Start with Windows, home currency, media controls,
+//! update check.
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -24,6 +25,7 @@ impl App {
         ui.set_winkey_on(self.config.borrow().windows_key);
         ui.set_autostart_on(self.autostart.get());
         ui.set_home_currency(self.config.borrow().home_currency.as_str().into());
+        self.show_media_setting(&ui);
         ui.set_settings_note(SharedString::new());
         ui.set_settings_row(0);
         ui.set_settings_open(true);

@@ -27,6 +27,7 @@ mod data;
 mod indexer;
 mod layout;
 mod logfile;
+mod media;
 mod power;
 mod rates;
 mod settings;
@@ -44,8 +45,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use beeline_calc::NumberFormat;
 use beeline_platform::{
-    ComApartment, LaunchError, Listener, Motion, PanelGeometry, PanelHost, PowerAction, SingleInstance, SystemPreferences,
-    TimeZones, Trigger, ms_since_trigger, number_separators, open_app, open_settings, show_running_instance,
+    ComApartment, LaunchError, Listener, MediaKey, MediaPlayers, Motion, PanelGeometry, PanelHost, PowerAction,
+    SingleInstance, SystemPreferences, TimeZones, Trigger, ms_since_trigger, number_separators, open_app, open_settings, show_running_instance,
     system_preferences, twelve_hour_clock,
 };
 use beeline_search::History;
@@ -56,6 +57,7 @@ use catalog::{Catalog, Target};
 use config::{Config, ConfigWriter};
 use currency::{ConversionView, CurrencyState};
 use indexer::{Indexer, Update};
+use media::MediaState;
 use power::Confirming;
 use rates::RatesService;
 use timers::Timers;
@@ -174,6 +176,7 @@ fn run() -> Result<(), slint::PlatformError> {
         confirming: Cell::new(None),
         timers: RefCell::new(Timers::default()),
         base_height: Cell::new(GEOMETRY.min_height),
+        media: MediaState::default(),
         tour: RefCell::new(Tour::default()),
         calc: RefCell::new(Calculator::default()),
         currency: RefCell::new(CurrencyState::default()),
@@ -193,6 +196,10 @@ fn run() -> Result<(), slint::PlatformError> {
     ui.on_activate(|index, elevated| with_app(|app| app.activate(index, elevated)));
     ui.on_dismiss(|| with_app(|app| app.dismiss()));
     ui.on_list_timers(|| with_app(|app| app.list_timers()));
+    ui.on_media_previous(|| with_app(|app| app.press_media(MediaKey::Previous)));
+    ui.on_media_play_pause(|| with_app(|app| app.press_play_pause()));
+    ui.on_media_next(|| with_app(|app| app.press_media(MediaKey::Next)));
+    ui.on_step_media(|delta| with_app(|app| app.step_media(delta)));
     ui.on_tour_next(|| with_app(|app| app.tour_next()));
     ui.on_tour_previous(|| with_app(|app| app.tour_previous()));
     ui.on_tour_end(|| with_app(|app| app.end_tour()));
@@ -252,8 +259,9 @@ struct App {
     /// "Shut down" or "Restart" waits for the second Enter.
     confirming: Cell<Option<Confirming>>,
     timers: RefCell<Timers>,
-    /// Height of what the panel shows, without the running timers.
+    /// Height of what the panel shows, without the running timers and the song.
     base_height: Cell<f32>,
+    media: MediaState,
     tour: RefCell<Tour>,
     calc: RefCell<Calculator>,
     currency: RefCell<CurrencyState>,
@@ -337,6 +345,8 @@ impl App {
             on_ui(move |app| app.update_found(found));
         });
         *self.updates.borrow_mut() = updates;
+
+        *self.media.players.borrow_mut() = MediaPlayers::start(|playing| on_ui(move |app| app.media_changed(playing)));
 
         self.check_autostart();
 
@@ -442,7 +452,7 @@ impl App {
         self.confirming.set(None);
         self.reset_timer_rows();
         self.base_height.set(GEOMETRY.min_height);
-        let height = GEOMETRY.min_height + self.show_timer_strip(&ui);
+        let height = GEOMETRY.min_height + self.show_timer_strip(&ui) + self.show_media_strip(&ui);
         ui.set_height_duration(0);
         ui.set_panel_height(height);
         self.reset_conversion(&ui);
@@ -463,6 +473,7 @@ impl App {
         ui.invoke_focus_search(0);
         host.animate_visibility(true, self.motion(OPEN_MS, EASE_STANDARD));
         self.state.set(State::Open);
+        self.watch_media(true);
         if from_key {
             self.log(&format!("panel shown, {:.1} ms after the key (keyboard focus: {focused})", ms_since_trigger()));
         } else {
@@ -476,6 +487,7 @@ impl App {
         }
         let Some(ui) = self.ui.upgrade() else { return };
         self.state.set(State::Closing);
+        self.watch_media(false);
         ui.set_open(false);
         let motion = self.motion(CLOSE_MS, EASE_EXIT);
         if let Some(host) = self.host.borrow().as_ref() {
@@ -590,6 +602,10 @@ impl App {
             Target::Tour => SharedString::from("\u{E897}"),
             Target::Power(PowerAction::ShutDown) => SharedString::from("\u{E7E8}"),
             Target::Power(PowerAction::Restart) => SharedString::from("\u{E777}"),
+            Target::Media(MediaKey::Previous) => SharedString::from("\u{E892}"),
+            Target::Media(MediaKey::Play) => SharedString::from("\u{E768}"),
+            Target::Media(MediaKey::Pause) => SharedString::from("\u{E769}"),
+            Target::Media(MediaKey::Next) => SharedString::from("\u{E893}"),
             Target::App { .. } => SharedString::new(),
         };
         let icon = if glyph.is_empty() { self.icons.borrow().get(target.icon_id()).cloned() } else { None };
@@ -599,6 +615,7 @@ impl App {
                 Target::Settings { .. } => text::SETTINGS_DETAIL.into(),
                 Target::BeelineSettings | Target::Tour => text::BEELINE_DETAIL.into(),
                 Target::Power(_) => text::POWER_DETAIL.into(),
+                Target::Media(_) => self.media_song(),
                 Target::App { .. } => SharedString::new(),
             },
             has_icon: icon.is_some(),
@@ -609,6 +626,7 @@ impl App {
             action: match target {
                 Target::Power(_) if self.confirming.get().is_some() => text::CONFIRM.into(),
                 Target::Power(_) => text::CONTINUE.into(),
+                Target::Media(key) => text::media_action(*key).into(),
                 _ => text::OPEN.into(),
             },
         })
@@ -633,11 +651,11 @@ impl App {
     fn set_height(&self, height: f32, duration_ms: u32, exit: bool) {
         let Some(ui) = self.ui.upgrade() else { return };
         self.base_height.set(height);
-        let strip = self.show_timer_strip(&ui);
+        let strips = self.show_timer_strip(&ui) + self.show_media_strip(&ui);
         let height = match self.tour_height() {
             Some(fixed) if fixed == ui.get_panel_height() => return,
             Some(fixed) => fixed,
-            None => height + strip,
+            None => height + strips,
         };
         let growing = height >= ui.get_panel_height();
         ui.set_height_duration(i64::from(duration_ms));
@@ -714,10 +732,7 @@ impl App {
             self.set_height(GEOMETRY.min_height, duration_ms, exit);
             return;
         }
-        let found = {
-            let catalog = self.catalog.borrow();
-            catalog.index.search(query, &self.history.borrow(), now(), self.result_limit())
-        };
+        let found = self.find(query);
         let message = if query.trim().is_empty() || !found.is_empty() { String::new() } else { text::no_match(query.trim()) };
         *self.results.borrow_mut() = found;
         let rows = self.rows();
@@ -769,6 +784,11 @@ impl App {
             self.ask_power(action, position);
             return;
         }
+        if let Target::Media(key) = target {
+            self.press_media(key);
+            self.close();
+            return;
+        }
         let elevated = elevated && target.can_elevate();
         let query = ui.get_query().to_string();
 
@@ -798,7 +818,7 @@ impl App {
                 Ok(com) => match &target {
                     Target::App { id, .. } => open_app(&com, id, elevated),
                     Target::Settings { uri, .. } => open_settings(&com, uri),
-                    Target::BeelineSettings | Target::Tour | Target::Power(_) => Ok(()),
+                    Target::BeelineSettings | Target::Tour | Target::Power(_) | Target::Media(_) => Ok(()),
                 },
                 Err(_) => Err(LaunchError::Failed),
             };

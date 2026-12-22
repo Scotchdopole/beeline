@@ -44,6 +44,7 @@ Pure crates (`search`, `calc`, `convert`, `currency`) are fully unit-testable wi
 | **Launch** (one per launch) | `ShellExecuteEx`, which may wait for the UAC prompt | `invoke_from_event_loop` on failure |
 | **Rates** | Reads `rates.json`, downloads the ECB rates (≤ 1/day; after a failure again on panel open, ≤ every 15 min), writes `rates.json` | `invoke_from_event_loop`; panel opens send it a "check" over a channel |
 | **Config writer**, **Log** | Write `config.toml` (newest copy only) and the log file | channels from the UI thread |
+| **Media** | Reads the current player (Windows.Media.Control) twice a second while the panel is open, presses its buttons; sleeps otherwise | `invoke_from_event_loop`; panel open/close and buttons over a channel |
 | **Updates** | Latest GitHub release (≤ 1/day, on start and panel open; `update.json` remembers it) | `invoke_from_event_loop` |
 
 The UI thread never blocks on disk, COM enumeration or the network.
@@ -74,7 +75,7 @@ that isn't a conversion (unknown code, same currency, missing rate) goes on to t
 
 ## Data on disk
 
-- `%APPDATA%\Beeline\config.toml` — settings (human-readable: `windows_key`, `home_currency`), read once at start, written on a worker thread. "Start with Windows" is the `HKCU\…\Run` value `Beeline` itself, not a copy in the file.
+- `%APPDATA%\Beeline\config.toml` — settings (human-readable: `windows_key`, `home_currency`, `media` …), read once at start, written on a worker thread. "Start with Windows" is the `HKCU\…\Run` value `Beeline` itself, not a copy in the file.
 - `%LOCALAPPDATA%\Beeline\` — `apps.json` (app list), `icons/` (one PNG per app and size), `history.json`, `rates.json` (date, download time, rates as exact decimal strings), `update.json` (last update check), `logs/beeline.log` (events only, never typed text; kept under 256 KB, one older part as `beeline.old.log`).
 
 ## Error handling and logging

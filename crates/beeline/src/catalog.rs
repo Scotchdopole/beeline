@@ -1,7 +1,7 @@
 //! What can be searched: the installed apps, the built-in Settings pages, Beeline's
-//! own settings, and shutting down or restarting the PC.
+//! own settings, the buttons of a media player, and shutting down or restarting the PC.
 
-use beeline_platform::{PowerAction, SETTINGS_APP_ID};
+use beeline_platform::{MediaKey, PowerAction, SETTINGS_APP_ID};
 use beeline_search::settings_pages::SETTINGS_PAGES;
 use beeline_search::{Index, Item, Kind};
 
@@ -20,6 +20,8 @@ pub enum Target {
     Tour,
     /// Shuts down or restarts the PC, after a second Enter.
     Power(PowerAction),
+    /// A button of the media player; only shown while it can be pressed.
+    Media(MediaKey),
 }
 
 impl Target {
@@ -31,7 +33,9 @@ impl Target {
     pub fn icon_id(&self) -> &str {
         match self {
             Self::App { id, .. } => id,
-            Self::Settings { .. } | Self::BeelineSettings | Self::Tour | Self::Power(_) => SETTINGS_APP_ID,
+            Self::Settings { .. } | Self::BeelineSettings | Self::Tour | Self::Power(_) | Self::Media(_) => {
+                SETTINGS_APP_ID
+            }
         }
     }
 }
@@ -45,6 +49,13 @@ const POWER: &[(&str, &str, &[&str], PowerAction)] = &[
         PowerAction::ShutDown,
     ),
     ("power:restart", "Restart", &["restart pc", "restart computer", "reboot pc", "reboot computer"], PowerAction::Restart),
+];
+
+pub const MEDIA: &[(&str, &str, &[&str], MediaKey)] = &[
+    ("media:play", "Play", &["resume", "play music"], MediaKey::Play),
+    ("media:pause", "Pause", &["pause music", "stop music"], MediaKey::Pause),
+    ("media:next", "Next track", &["next", "next song", "skip", "skip song"], MediaKey::Next),
+    ("media:previous", "Previous track", &["previous", "previous song", "last song"], MediaKey::Previous),
 ];
 
 pub struct Catalog {
@@ -73,7 +84,7 @@ impl Catalog {
         items.push(Item {
             id: "beeline:settings".into(),
             name: "Beeline settings".into(),
-            keywords: ["beeline", "preferences", "options", "start with windows", "home currency", "windows key"]
+            keywords: ["beeline", "preferences", "options", "start with windows", "home currency", "windows key", "media controls"]
                 .iter()
                 .map(|k| (*k).to_owned())
                 .collect(),
@@ -99,6 +110,15 @@ impl Catalog {
             });
             targets.push(Target::Power(*action));
         }
+        for (id, name, keywords, key) in MEDIA {
+            items.push(Item {
+                id: (*id).into(),
+                name: (*name).into(),
+                keywords: keywords.iter().map(|k| (*k).to_owned()).collect(),
+                kind: Kind::Setting,
+            });
+            targets.push(Target::Media(*key));
+        }
         Self { index: Index::new(items), targets }
     }
 
@@ -121,7 +141,7 @@ mod tests {
             can_elevate: true,
         }];
         let catalog = Catalog::new(&apps);
-        assert_eq!(catalog.index.len(), 1 + SETTINGS_PAGES.len() + 2 + POWER.len());
+        assert_eq!(catalog.index.len(), 1 + SETTINGS_PAGES.len() + 2 + POWER.len() + MEDIA.len());
         assert_eq!(catalog.targets.len(), catalog.index.len());
         let found = catalog.index.search("term", &beeline_search::History::default(), 0, 6);
         assert_eq!(found.first().map(|&i| catalog.targets[i].can_elevate()), Some(true));
@@ -141,6 +161,15 @@ mod tests {
         }
         for query in ["restart", "reboot", "reboot pc", "restart pc"] {
             assert_eq!(first(query), Some(Target::Power(PowerAction::Restart)), "{query}");
+        }
+        for (query, key) in [
+            ("play", MediaKey::Play),
+            ("pause", MediaKey::Pause),
+            ("next", MediaKey::Next),
+            ("skip", MediaKey::Next),
+            ("previous", MediaKey::Previous),
+        ] {
+            assert_eq!(first(query), Some(Target::Media(key)), "{query}");
         }
         let apps = catalog.index.search("apps", &beeline_search::History::default(), 0, 6);
         let installed = catalog.position("settings:ms-settings:appsfeatures");
