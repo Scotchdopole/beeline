@@ -132,3 +132,48 @@ impl App {
         }
     }
 }
+
+impl App {
+    pub(crate) fn toggle_updates(&self) {
+        let on = !self.config.borrow().check_updates;
+        self.config.borrow_mut().check_updates = on;
+        self.config_writer.save(self.config.borrow().clone());
+        if let Some(updates) = self.updates.borrow().as_ref() {
+            updates.check(on);
+        }
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_updates_on(on);
+            if !on {
+                ui.set_update_version(SharedString::new());
+            }
+        }
+        logfile::log(if on { "update check on" } else { "update check off" });
+    }
+
+    /// The update thread found a newer version.
+    pub(crate) fn update_found(&self, found: crate::updates::UpdateFound) {
+        if !self.config.borrow().check_updates {
+            return;
+        }
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_update_version(found.version.as_str().into());
+        }
+        if found.notify {
+            logfile::log(&format!("version {} is available", found.version));
+            if let Some(listener) = self.listener.borrow().as_ref() {
+                listener.notify_update();
+            }
+        }
+    }
+
+    /// Opens the latest release on GitHub (the browser takes over; the panel closes).
+    pub(crate) fn open_release_page(self: &Rc<Self>) {
+        let Some(url) = crate::updates::releases_page() else { return };
+        let _ = std::thread::Builder::new().name("beeline-launch".into()).spawn(move || {
+            if let Ok(com) = beeline_platform::ComApartment::new() {
+                beeline_platform::open_github_page(&com, &url);
+            }
+        });
+        self.close();
+    }
+}

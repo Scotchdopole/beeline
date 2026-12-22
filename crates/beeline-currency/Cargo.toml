@@ -4,6 +4,8 @@ description = "Beeline's currency conversion: query parser, currency table, exac
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [dependencies]
 # Regional number format (shared with the calculator).

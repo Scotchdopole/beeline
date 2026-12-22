@@ -266,3 +266,34 @@ window rectangle with that radius. `SetWindowRgn` gives jagged (unantialiased) c
 - **Memory** accepted as is: 64.7 MB working set, 16.8 MB private (most of the working set is shared Windows shell
   libraries); a helper process for app discovery isn't worth its complexity now.
 - **Update check** moves to Phase 7: it needs the GitHub repository and releases it checks.
+
+---
+
+## ADR-009 — Phase 7: own small installer, update notice, licence
+
+**Status:** accepted (2026-12-22)
+
+- **Installer**: a second small Rust program (`beeline-setup`) with the release `beeline.exe` inside, instead of MSI
+  (WiX), MSIX or Inno Setup. It needs no extra toolchain, no administrator rights and no signing certificate (MSIX
+  needs one), and it changes nothing in the registry. It uses standard Windows message boxes; no custom UI.
+  Setup is 11.8 MB, almost all of it Beeline itself.
+- **Not in Windows' "Installed apps" list**: that list needs an `HKCU\…\Uninstall\Beeline` registry key, which the
+  specification doesn't allow yet. Uninstalling is done from the Start menu ("Uninstall Beeline"). Adding the key is
+  a one-line change once approved.
+- **Uninstall** runs from a copy in the temp folder (a running program can't delete its own file). It removes the
+  program folder only if it holds nothing but Beeline's program file.
+- **Updates**: notice only. The check asks GitHub's API for the repository's latest release (no key, ~2 KB), compares
+  `major.minor.patch`, ignores drafts and pre-releases, remembers the answer for a day in `update.json` and shows the
+  tray notification once per version. The repository address comes from `Cargo.toml`; while it is empty (the project
+  isn't on GitHub yet) there is no check at all.
+- **Releases**: pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml` (lint, test, package, publish with the
+  workflow's own token; no secrets in the repository). The tag must match `Cargo.toml`'s version.
+- **Unsigned**: SmartScreen warns on first start; the README explains it and the release has SHA-256 sums.
+- **Licence**: MIT OR Apache-2.0, the Rust ecosystem's usual pair, for an open-source project. Slint is used under its
+  royalty-free desktop licence, which asks for the "Made with Slint" credit (in Beeline settings).
+- **Verified on this PC**: silent and interactive install (files, shortcuts, identical binary, Beeline started);
+  setup over a running Beeline (it quit and was replaced in ~1 s); silent and interactive uninstall with Beeline
+  running (program, shortcuts, data gone, no process left); a setup without Beeline inside refuses with an error;
+  update check against a test repository (`slint-ui/slint`, latest 1.19.1 > 0.1.0): notice in the footer, saved in
+  `update.json`, logged once; switching the check off hides it. **Not verified**: the GitHub workflow (no repository
+  yet), the tray notification click, SmartScreen's warning on a downloaded file.

@@ -1,0 +1,15 @@
+[package]
+name = "beeline-setup"
+description = "Beeline's per-user installer: copies Beeline to %LOCALAPPDATA%\\Programs\\Beeline and adds Start menu shortcuts."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# Dialogs, shortcuts, quitting a running copy (all Windows interop lives there).
+beeline-platform.workspace = true
+
+[lints]
+workspace = true

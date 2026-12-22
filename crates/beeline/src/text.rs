@@ -10,6 +10,7 @@ pub const TRAY: TrayText = TrayText {
     quit: "Quit Beeline",
     hotkey_taken: ("Alt+Space is taken", "Another app uses Alt+Space. Beeline still opens with the Windows key."),
     winkey_unavailable: ("Windows key unavailable", "Beeline couldn't watch the Windows key. Use Alt+Space instead."),
+    update_available: ("A new version of Beeline is out", "Open Beeline settings to get it."),
 };
 
 /// Second line of a Settings page result.
@@ -62,3 +63,10 @@ pub const RATES_UNAVAILABLE_DETAIL: &str = "Connect to the internet and Beeline 
 pub const BEELINE_DETAIL: &str = "Beeline";
 /// Settings view footer, when the sign-in entry couldn't be changed.
 pub const AUTOSTART_FAILED: &str = "Windows didn\u{2019}t accept the change. Try again, or check Startup apps in Settings.";
+
+pub const UNINSTALL_TITLE: &str = "Uninstall Beeline";
+pub const UNINSTALL_CONFIRM: &str =
+    "Remove Beeline from this PC?\n\nIts settings, search history and saved exchange rates are removed too.";
+pub const UNINSTALLED: &str = "Beeline was removed.";
+pub const UNINSTALL_FAILED: &str =
+    "Beeline couldn\u{2019}t be removed completely. Close Beeline from its tray icon and try again.";

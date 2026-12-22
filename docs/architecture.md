@@ -19,6 +19,9 @@ crates/
   beeline-search/     index, fuzzy matcher, ranking, launch history. Pure Rust.
   beeline-calc/       lexer, parser, evaluator, formatting. Pure Rust, no I/O.
   beeline-currency/   query parser, currency table, exact conversion, formatting, rates and cache format. Pure Rust, no I/O.
+  beeline-setup/      the installer: embeds the release beeline.exe (build.rs, `BEELINE_PAYLOAD`), copies it, adds shortcuts.
+scripts/package.ps1   builds dist\Beeline-Setup-<version>.exe and SHA256SUMS.txt
+.github/workflows/    release.yml: on a version tag, lint, test, package, publish the GitHub release
 docs/                 specification, architecture, decisions
 spikes/               throwaway Phase 1 prototypes (not part of the product)
 ```
@@ -38,7 +41,7 @@ Pure crates (`search`, `calc`, `currency`) are fully unit-testable without Windo
 | **Launch** (one per launch) | `ShellExecuteEx`, which may wait for the UAC prompt | `invoke_from_event_loop` on failure |
 | **Rates** | Reads `rates.json`, downloads the ECB rates (≤ 1/day; after a failure again on panel open, ≤ every 15 min), writes `rates.json` | `invoke_from_event_loop`; panel opens send it a "check" over a channel |
 | **Config writer**, **Log** | Write `config.toml` (newest copy only) and the log file | channels from the UI thread |
-| **Network** (Phase 7) | Update check (≤ 1/day), with the GitHub Releases page | `invoke_from_event_loop` |
+| **Updates** | Latest GitHub release (≤ 1/day, on start and panel open; `update.json` remembers it) | `invoke_from_event_loop` |
 
 The UI thread never blocks on disk, COM enumeration or the network.
 
@@ -67,7 +70,7 @@ that isn't a conversion (unknown code, same currency, missing rate) goes on to t
 ## Data on disk
 
 - `%APPDATA%\Beeline\config.toml` — settings (human-readable: `windows_key`, `home_currency`), read once at start, written on a worker thread. "Start with Windows" is the `HKCU\…\Run` value `Beeline` itself, not a copy in the file.
-- `%LOCALAPPDATA%\Beeline\` — `apps.json` (app list), `icons/` (one PNG per app and size), `history.json`, `rates.json` (date, download time, rates as exact decimal strings), `logs/beeline.log` (events only, never typed text; kept under 256 KB, one older part as `beeline.old.log`).
+- `%LOCALAPPDATA%\Beeline\` — `apps.json` (app list), `icons/` (one PNG per app and size), `history.json`, `rates.json` (date, download time, rates as exact decimal strings), `update.json` (last update check), `logs/beeline.log` (events only, never typed text; kept under 256 KB, one older part as `beeline.old.log`).
 
 ## Error handling and logging
 

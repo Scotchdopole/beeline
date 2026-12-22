@@ -3,20 +3,60 @@
 A minimalist, very fast launcher for Windows 11, inspired by macOS Spotlight.
 Tap the Windows key, type, press Enter. Beeline also calculates (`25 * (8 + 2)`) and converts currencies (`10 CZK to USD`) inline.
 
-> **Status:** Phase 1 (discovery and architecture). Nothing installable yet.
+## Install
+
+1. Download `Beeline-Setup-<version>.exe` from the latest release.
+2. Run it. Beeline installs for your account only, in `%LOCALAPPDATA%\Programs\Beeline`; no administrator rights are needed.
+   The setup isn't code-signed, so Windows SmartScreen may warn the first time: choose **More info → Run anyway** if the file's
+   SHA-256 matches `SHA256SUMS.txt` in the same release.
+3. Tap the Windows key (or press Alt+Space) and start typing.
+
+To get a newer version, run the newer setup: it replaces the installed copy and keeps your settings.
+
+To remove Beeline, open **Uninstall Beeline** from the Start menu. It removes the program, its Start menu shortcuts,
+its "Start with Windows" entry, and its settings, history and saved exchange rates.
+
+## Using it
+
+| Type | You get |
+|---|---|
+| `word` | Apps and Windows settings pages; Enter opens, Ctrl+Shift+Enter opens as administrator (Windows asks first) |
+| `25 * (8 + 2)`, `sqrt(2)`, `15%` | The answer inline; Enter copies it, Tab opens the calculator |
+| `100 USD`, `€50 to CZK`, `10 GBP in JPY` | The converted amount from the European Central Bank's daily rates; Enter copies it, Tab swaps the direction |
+| `Beeline settings` | Windows key on/off, Start with Windows, home currency, update check |
+
+Esc closes the panel. The tray icon has Open, Settings, Pause Windows key and Quit.
+
+## What it touches
+
+- **Files:** `%LOCALAPPDATA%\Programs\Beeline` (the program), `%LOCALAPPDATA%\Beeline` (app list, icons, history, exchange rates, log)
+  and `%APPDATA%\Beeline\config.toml` (settings).
+- **Registry:** only the per-user `Run` value `Beeline`, and only while "Start with Windows" is on.
+- **Network:** once a day, exchange rates from `api.frankfurter.dev`; once a day, if "Check for updates" is on, the latest release
+  from GitHub. Nothing you type is ever sent anywhere.
+
+## Building from source
+
+Requirements: Windows 11, Rust stable with the `x86_64-pc-windows-msvc` toolchain, Visual Studio 2022 Build Tools (C++ workload).
+
+```powershell
+cargo build --release
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+`scripts\package.ps1` builds the installer into `dist\`. Pushing a tag such as `v0.2.0` (matching the version in `Cargo.toml`)
+runs `.github/workflows/release.yml`, which checks the code and publishes the installer as a GitHub release.
 
 ## Documentation
 
 - [Specification](docs/specification.md): what v1 does
 - [Architecture](docs/architecture.md): how it is built
-- [Decisions](docs/decisions.md): why, with prototype measurements
-
-## Requirements (development)
-
-- Windows 11
-- Rust stable with the `x86_64-pc-windows-msvc` toolchain
-- Visual Studio 2022 Build Tools (C++ workload)
+- [Decisions](docs/decisions.md): why, with measurements
 
 ## Licence
 
-To be decided.
+Beeline is available under either the [MIT](LICENSE-MIT) or the [Apache 2.0](LICENSE-APACHE) licence, at your option.
+
+Its interface is built with [Slint](https://slint.dev), used under the Slint Royalty-free Desktop, Mobile, and Web Applications
+License, which asks for the "Made with Slint" credit shown in Beeline settings.

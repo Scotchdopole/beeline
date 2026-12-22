@@ -15,11 +15,13 @@ pub struct Config {
     pub windows_key: bool,
     /// ISO code conversions without a target go to.
     pub home_currency: String,
+    /// Once a day, ask GitHub whether a newer version is out.
+    pub check_updates: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { windows_key: true, home_currency: "EUR".into() }
+        Self { windows_key: true, home_currency: "EUR".into(), check_updates: true }
     }
 }
 
@@ -48,6 +50,11 @@ impl Config {
                     "false" => config.windows_key = false,
                     _ => {}
                 },
+                "check_updates" => match value {
+                    "true" => config.check_updates = true,
+                    "false" => config.check_updates = false,
+                    _ => {}
+                },
                 "home_currency" => {
                     let code = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or("");
                     if let Some(currency) = beeline_currency::by_code(code) {
@@ -66,8 +73,10 @@ impl Config {
              # A single press of the Windows key opens Beeline. Alt+Space always works.\n\
              windows_key = {}\n\n\
              # Amounts typed without a target currency convert to this one (ISO code, e.g. \"EUR\").\n\
-             home_currency = \"{}\"\n",
-            self.windows_key, self.home_currency
+             home_currency = \"{}\"\n\n\
+             # Once a day, ask GitHub whether a newer version of Beeline is out (nothing is downloaded).\n\
+             check_updates = {}\n",
+            self.windows_key, self.home_currency, self.check_updates
         )
     }
 }
@@ -109,7 +118,7 @@ mod tests {
 
     #[test]
     fn reads_back_what_it_writes() {
-        let config = Config { windows_key: false, home_currency: "CZK".into() };
+        let config = Config { windows_key: false, home_currency: "CZK".into(), check_updates: false };
         assert_eq!(Config::parse(&config.to_text()), config);
         assert_eq!(Config::parse(&Config::default().to_text()), Config::default());
     }
@@ -117,7 +126,7 @@ mod tests {
     #[test]
     fn tolerates_hand_edits() {
         let text = "  windows_key=false  \nhome_currency = \"usd\"\n# home_currency = \"JPY\"\nunknown = 3\n[section]\n";
-        assert_eq!(Config::parse(text), Config { windows_key: false, home_currency: "USD".into() });
+        assert_eq!(Config::parse(text), Config { windows_key: false, home_currency: "USD".into(), check_updates: true });
         // Bad values keep the defaults.
         let text = "windows_key = yes\nhome_currency = \"XYZ\"\nhome_currency = CZK\n";
         assert_eq!(Config::parse(text), Config::default());

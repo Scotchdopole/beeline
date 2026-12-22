@@ -1,6 +1,6 @@
 //! Beeline, a minimalist Windows 11 launcher.
 //!
-//! Phase 6 state: Beeline stays running in the background (tray icon, one copy
+//! Phase 7 state: Beeline stays running in the background (tray icon, one copy
 //! per user). A lone tap of the Windows key or Alt+Space opens the search panel,
 //! which finds installed apps and Settings pages and opens them, normally or as
 //! administrator, answers calculations (with a calculator view) and converts
@@ -27,6 +27,8 @@ mod logfile;
 mod rates;
 mod settings;
 mod text;
+mod uninstall;
+mod updates;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -49,6 +51,7 @@ use config::{Config, ConfigWriter};
 use currency::{CurrencyState, CurrencyView};
 use indexer::{Indexer, Update};
 use rates::RatesService;
+use updates::UpdateService;
 
 /// Code generated from `ui/*.slint`; it is not held to this crate's lints.
 #[allow(clippy::all, clippy::unwrap_used, clippy::expect_used, clippy::undocumented_unsafe_blocks)]
@@ -84,6 +87,10 @@ const BACK_MS: u32 = 320;
 const HIDE_SETTLE_MS: u64 = 250;
 
 fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(code) = uninstall::run(&args) {
+        return code;
+    }
     let Some(_instance) = SingleInstance::acquire() else {
         // Beeline already runs: ask it to show its panel instead.
         show_running_instance();
@@ -137,6 +144,7 @@ fn run() -> Result<(), slint::PlatformError> {
     ui.set_decimal_key(number_format.input_decimal().into());
     ui.set_version(env!("CARGO_PKG_VERSION").into());
     ui.set_winkey_on(config.windows_key);
+    ui.set_updates_on(config.check_updates);
 
     let app = Rc::new(App {
         ui: ui.as_weak(),
@@ -157,6 +165,7 @@ fn run() -> Result<(), slint::PlatformError> {
         config: RefCell::new(config.clone()),
         config_writer: ConfigWriter::start(),
         autostart: Cell::new(false),
+        updates: RefCell::new(None),
         rates: RefCell::new(None),
         state: Cell::new(State::Hidden),
         generation: Cell::new(0),
@@ -174,6 +183,8 @@ fn run() -> Result<(), slint::PlatformError> {
     ui.on_toggle_winkey(|| with_app(|app| app.toggle_winkey()));
     ui.on_toggle_autostart(|| with_app(|app| app.toggle_autostart()));
     ui.on_step_currency(|delta| with_app(|app| app.step_currency(delta)));
+    ui.on_toggle_updates(|| with_app(|app| app.toggle_updates()));
+    ui.on_open_release_page(|| with_app(|app| app.open_release_page()));
     ui.on_calc_edited(|text: SharedString| with_app(|app| app.calc_evaluate(&text)));
     ui.on_calc_insert(|piece, anchor, cursor| with_app_or(cursor, |app| app.calc_insert(&piece, anchor, cursor)));
     ui.on_calc_commit(|| with_app_or(0, |app| app.calc_commit()));
@@ -222,6 +233,8 @@ struct App {
     config_writer: ConfigWriter,
     /// Whether the sign-in entry exists (read on a worker thread).
     autostart: Cell<bool>,
+    /// The daily update check (`None` without a GitHub repository).
+    updates: RefCell<Option<UpdateService>>,
     rates: RefCell<Option<RatesService>>,
     state: Cell<State>,
     /// Bumped whenever a pending close must not finish (the panel reopened).
@@ -291,6 +304,10 @@ impl App {
 
         let rates = RatesService::start(|update| on_ui(move |app| app.apply_rates(update)));
         *self.rates.borrow_mut() = rates;
+        let updates = UpdateService::start(self.config.borrow().check_updates, |found| {
+            on_ui(move |app| app.update_found(found));
+        });
+        *self.updates.borrow_mut() = updates;
 
         self.check_autostart();
 
@@ -382,6 +399,9 @@ impl App {
         self.reset_currency(&ui);
         if let Some(rates) = self.rates.borrow().as_ref() {
             rates.check();
+        }
+        if let Some(updates) = self.updates.borrow().as_ref() {
+            updates.check(self.config.borrow().check_updates);
         }
 
         host.place_on_primary();

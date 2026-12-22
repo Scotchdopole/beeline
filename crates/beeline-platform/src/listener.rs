@@ -29,7 +29,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
     RegisterWindowMessageW, SM_CXSMICON, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowsHookExW,
     TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL,
-    WM_APP, WM_CONTEXTMENU, WM_DESTROY, WM_HOTKEY, WM_KEYDOWN, WM_NULL,
+    WM_APP, WM_CONTEXTMENU, WM_DESTROY, WM_HOTKEY, WM_KEYDOWN, WM_NULL, WM_USER,
     WM_SYSKEYDOWN, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_OVERLAPPED,
 };
 use windows_core::{PCWSTR, w};
@@ -65,6 +65,8 @@ pub struct TrayText {
     pub hotkey_taken: (&'static str, &'static str),
     /// Notification when the Windows key can't be watched: title and body.
     pub winkey_unavailable: (&'static str, &'static str),
+    /// Notification that a newer version is out: title and body (a click opens settings).
+    pub update_available: (&'static str, &'static str),
 }
 
 /// What the listener managed to set up.
@@ -91,6 +93,12 @@ const WM_BEELINE_TRAY: u32 = WM_APP + 3;
 const WM_BEELINE_STOP: u32 = WM_APP + 4;
 /// Pause (wparam 1) or resume (0) the Windows key.
 const WM_BEELINE_PAUSE: u32 = WM_APP + 5;
+/// Posted by the installer and uninstaller: quit.
+pub(crate) const WM_BEELINE_QUIT: u32 = WM_APP + 6;
+/// Show the update notification.
+const WM_BEELINE_UPDATE: u32 = WM_APP + 7;
+/// A click on the notification balloon (Shell_NotifyIcon, version 4).
+const NIN_BALLOONUSERCLICK: u32 = WM_USER + 5;
 
 const HOTKEY_ID: i32 = 1;
 const WATCHDOG_TIMER: usize = 1;
@@ -139,6 +147,14 @@ impl Listener {
 
     pub fn status(&self) -> ListenerStatus {
         self.status
+    }
+
+    /// Shows the "new version" tray notification.
+    pub fn notify_update(&self) {
+        // SAFETY: posts to the listener's own window; if it is already gone the call just fails.
+        unsafe {
+            let _ = PostMessageW(Some(HWND(self.window as *mut _)), WM_BEELINE_UPDATE, WPARAM(0), LPARAM(0));
+        }
     }
 
     /// Leaves the Windows key to Windows (`true`) or takes it back (`false`).
@@ -195,6 +211,8 @@ struct State {
     hook: Option<HHOOK>,
     paused: bool,
     icon: Option<HICON>,
+    /// The balloon showing is the update notice (its click opens settings).
+    update_notice: bool,
     taskbar_created: u32,
 }
 
@@ -209,7 +227,7 @@ fn run(text: TrayText, paused: bool, on_trigger: Box<dyn Fn(Trigger) + Send>, re
     // SAFETY: registering a well-known shell message name.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     let hook = if paused { None } else { install_hook() };
-    let state = Box::new(State { on_trigger, text, hook, paused, icon: tray_icon(), taskbar_created });
+    let state = Box::new(State { on_trigger, text, hook, paused, icon: tray_icon(), update_notice: false, taskbar_created });
     let winkey = paused || state.hook.is_some();
     // SAFETY: the hotkey is registered for our own window and unregistered on WM_DESTROY.
     let hotkey = unsafe { RegisterHotKey(Some(window), HOTKEY_ID, MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32) }.is_ok();
@@ -366,6 +384,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, wparam: WPARAM
         WM_BEELINE_SHOW => (state.on_trigger)(Trigger::Open),
         WM_BEELINE_TRAY => match (lparam.0 & 0xFFFF) as u32 {
             NIN_SELECT | NIN_KEYSELECT => (state.on_trigger)(Trigger::Open),
+            NIN_BALLOONUSERCLICK if state.update_notice => (state.on_trigger)(Trigger::Settings),
             WM_CONTEXTMENU => {
                 let x = (wparam.0 & 0xFFFF) as i16 as i32;
                 let y = ((wparam.0 >> 16) & 0xFFFF) as i16 as i32;
@@ -382,6 +401,11 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, wparam: WPARAM
             }
         }
         WM_BEELINE_PAUSE => set_paused(state, wparam.0 != 0),
+        WM_BEELINE_QUIT => (state.on_trigger)(Trigger::Quit),
+        WM_BEELINE_UPDATE => {
+            state.update_notice = true;
+            notify(window, state.text.update_available);
+        }
         WM_BEELINE_STOP => {
             // SAFETY: destroying our own window on its own thread.
             unsafe {

@@ -11,6 +11,7 @@ mod launch;
 mod listener;
 mod panel;
 mod region;
+mod setup;
 mod system;
 mod watch;
 mod window;
@@ -23,6 +24,7 @@ pub use launch::{LaunchError, open_app, open_settings};
 pub use listener::{Listener, ListenerStatus, TrayText, Trigger, ms_since_trigger};
 pub use panel::{Motion, PanelGeometry, PanelHost, window_available};
 pub use region::{NumberSeparators, number_separators};
+pub use setup::{Dialog, InstallPaths, create_shortcut, message, open_github_page, quit_running_instance};
 pub use system::{SystemPreferences, system_preferences};
 pub use watch::AppWatcher;
 
