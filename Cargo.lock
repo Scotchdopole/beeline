@@ -438,7 +438,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "beeline"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "beeline-calc",
  "beeline-convert",
@@ -455,14 +455,14 @@ dependencies = [
 
 [[package]]
 name = "beeline-calc"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "rust_decimal",
 ]
 
 [[package]]
 name = "beeline-convert"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "beeline-calc",
  "rust_decimal",
@@ -470,7 +470,7 @@ dependencies = [
 
 [[package]]
 name = "beeline-currency"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "beeline-calc",
  "rust_decimal",
@@ -480,7 +480,7 @@ dependencies = [
 
 [[package]]
 name = "beeline-platform"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "raw-window-handle",
  "windows 0.101.0",
@@ -490,7 +490,7 @@ dependencies = [
 
 [[package]]
 name = "beeline-search"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -498,7 +498,7 @@ dependencies = [
 
 [[package]]
 name = "beeline-setup"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "beeline-platform",
  "winresource",
