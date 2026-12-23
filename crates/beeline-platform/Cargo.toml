@@ -21,6 +21,7 @@ features = [
     # Song covers: decoded and scaled by Windows.
     "Graphics_Imaging",
     # What other apps are playing, and their play, pause and skip buttons.
+    "Media",
     "Media_Control",
     "Storage_Streams",
     "System",

@@ -102,7 +102,7 @@ fn seconds(text: &str) -> Option<u64> {
 }
 
 /// `7:32`, `1:05:00`.
-fn countdown(seconds: u64) -> String {
+pub(crate) fn countdown(seconds: u64) -> String {
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
     if hours > 0 { format!("{hours}:{minutes:02}:{seconds:02}") } else { format!("{minutes}:{seconds:02}") }
 }

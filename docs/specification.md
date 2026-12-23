@@ -65,12 +65,13 @@ Not in v1: files, folders, web search, other system commands.
 
 ### Media controls
 
-- A row under the empty search field shows the cover, song and artist that is playing or paused (a note if the player sends no cover; wide video pictures are cropped to their middle), with previous, pause and next (only the buttons its player offers). It goes away while something is typed, so results never move because of a song; running timers stay above it.
+- A row under the empty search field shows the cover, song and artist that is playing or paused (a note if the player sends no cover; wide video pictures are cropped to their middle), with previous, pause and next (only the buttons its player offers). It goes away while something is typed, so results never move because of a song; running timers stay above it. A thin line along the bottom edge shows how far the song is.
+- **A click on the song** opens it in place: a bigger cover, the album, the times, a timeline to drag or click, and shuffle and repeat (off, the whole list, this song) if its player offers them. Another click or Esc closes it again; a second Esc closes the panel. Typing hides it, and the panel always opens with it closed.
 - `play`, `pause`, `next` (or `skip`) and `previous` find the same buttons; Enter presses one and closes the panel. They only show while they can do something, and are not recorded in the launch history.
 - **Cover glow**: a soft light behind the song in the two main colors of its cover, strongest at the cover and gone towards the end of the search text. It goes away with the row, and a song without a cover has none. The setting "Cover glow" turns it off.
 - **Setting "Media controls"**: *System-wide* (default; the player Windows treats as the current one), *Spotify only* (the Spotify app; its web player counts as the browser) or *Off*.
 - Through Windows' own media controls: no account, no network. Read only while the panel is open. Titles and covers stay in memory, never logged, saved or sent.
-- No volume or song search.
+- No volume, song search or like button (Windows has none for likes).
 
 ### Introduction
 

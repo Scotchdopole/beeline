@@ -66,6 +66,10 @@ impl App {
             self.update(&ui.get_query());
             return;
         }
+        if self.ui.upgrade().is_some_and(|ui| ui.get_media_open()) {
+            self.open_media(false);
+            return;
+        }
         self.close();
     }
 

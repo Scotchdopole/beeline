@@ -26,6 +26,8 @@ pub const TIMER_STRIP: f32 = DIVIDER + 36.0;
 
 /// What is playing, under the empty search field, with its divider.
 pub const MEDIA_STRIP: f32 = DIVIDER + 44.0;
+/// The same after a click on the song: a bigger cover and the timeline.
+pub const MEDIA_OPEN: f32 = DIVIDER + 120.0;
 
 /// The tour's caption at the bottom of the panel.
 pub const TOUR_CAPTION: f32 = 84.0;

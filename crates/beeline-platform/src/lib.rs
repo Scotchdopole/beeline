@@ -28,7 +28,7 @@ pub use installed_apps::{add_to_installed_apps, remove_from_installed_apps};
 pub use instance::{SingleInstance, show_running_instance};
 pub use launch::{LaunchError, open_app, open_settings};
 pub use listener::{Listener, ListenerStatus, TrayText, Trigger, ms_since_trigger};
-pub use media::{MediaKey, MediaPlayers, MediaSource, NowPlaying};
+pub use media::{MediaKey, Cover, MediaPlayers, MediaSource, NowPlaying, Repeat, Timeline};
 pub use panel::{Motion, PanelGeometry, PanelHost, window_available};
 pub use power::{PowerAction, power};
 pub use region::{NumberSeparators, number_separators, twelve_hour_clock};

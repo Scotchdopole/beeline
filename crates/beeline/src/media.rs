@@ -1,19 +1,25 @@
-//! What is playing: a row under the empty search field with its cover, previous, pause and next,
-//! and "Pause", "Next track" and so on in the results. Which player counts is a
+//! What is playing: a row under the empty search field with its cover, previous, pause and next.
+//! A click opens it in place, with the timeline, shuffle and repeat. Also "Pause", "Next track" and so on in the results. Which player counts is a
 //! setting. Titles stay in memory: they are never logged, saved or sent.
 
 use std::cell::{Cell, RefCell};
+use std::time::Duration;
 
-use beeline_platform::{IconPixels, MediaKey, MediaPlayers, NowPlaying};
+use beeline_platform::{Cover, IconPixels, MediaKey, MediaPlayers, NowPlaying, Repeat, Timeline};
 use slint::{Color, ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, SharedString};
 
 use crate::catalog::{MEDIA, Target};
 use crate::config::Media;
+use crate::timers::countdown;
 use crate::ui::SearchPanel;
-use crate::{App, HEIGHT_MS, ICON_SIZE, State, layout, logfile, now, text};
+use crate::{App, BACK_MS, HEIGHT_MS, ICON_SIZE, State, layout, logfile, now, text};
 
-/// Corners of a cover, as those of the icon tiles in the results, in a size of 28.
-const COVER_RADIUS: f32 = 7.0;
+/// The cover in the opened row (the one in the closed row is as big as an app icon).
+const LARGE_COVER: f32 = 88.0;
+/// Corners of a cover, as a part of its size: 7 px of 28, as the icon tiles in the results,
+/// and 14 px of 88.
+const SMALL_RADIUS: f32 = 0.25;
+const LARGE_RADIUS: f32 = 0.16;
 /// The brightest channel of a glow colour is at least this: darker ones would not show on
 /// the dark panel.
 const GLOW_BRIGHTNESS: f32 = 150.0;
@@ -23,8 +29,8 @@ pub struct MediaState {
     pub players: RefCell<Option<MediaPlayers>>,
     /// As last seen: shown at once when the panel opens, then brought up to date.
     playing: RefCell<Option<NowPlaying>>,
-    /// The cover of `playing`, ready for Slint.
-    cover: RefCell<Option<Image>>,
+    /// The cover of `playing`, small and large, ready for Slint.
+    cover: RefCell<Option<[Image; 2]>>,
     /// The two main colours of the cover, for the glow behind it.
     colours: Cell<[Color; 2]>,
 }
@@ -79,11 +85,25 @@ fn main_colours(cover: &IconPixels) -> [Color; 2] {
     })
 }
 
-fn cover_image(mut cover: IconPixels) -> Image {
-    let radius = COVER_RADIUS * cover.width as f32 / ICON_SIZE;
+fn cover_image(mut cover: IconPixels, radius: f32) -> Image {
+    let radius = radius * cover.width as f32;
     round_corners(&mut cover, radius);
     let pixels = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&cover.rgba, cover.width, cover.height);
     Image::from_rgba8_premultiplied(pixels)
+}
+
+fn part_of(timeline: &Timeline, part: f32) -> Duration {
+    timeline.length.mul_f32(part.clamp(0.0, 1.0))
+}
+
+fn set_timeline(ui: &SearchPanel, timeline: Option<&Timeline>, playing: bool) {
+    ui.set_media_has_timeline(timeline.is_some());
+    let Some(timeline) = timeline else { return };
+    let position = timeline.position(playing);
+    ui.set_media_can_seek(timeline.can_seek);
+    ui.set_media_progress(position.as_secs_f32() / timeline.length.as_secs_f32());
+    ui.set_media_time(countdown(position.as_secs()).into());
+    ui.set_media_length(countdown(timeline.length.as_secs()).into());
 }
 
 impl App {
@@ -92,7 +112,8 @@ impl App {
         let source = if open { self.config.borrow().media.source() } else { None };
         if let Some(players) = self.media.players.borrow().as_ref() {
             let scale = self.ui.upgrade().map_or(1.0, |ui| ui.window().scale_factor());
-            players.watch(source, (ICON_SIZE * scale).round() as u32);
+            let pixels = |size: f32| (size * scale).round() as u32;
+            players.watch(source, pixels(ICON_SIZE), pixels(LARGE_COVER));
         }
     }
 
@@ -101,10 +122,20 @@ impl App {
         if self.config.borrow().media == Media::Off {
             return;
         }
+        if let (Some(last), Some(now)) = (self.media.playing.borrow_mut().as_mut(), &playing) {
+            last.timeline.clone_from(&now.timeline);
+        }
+        if *self.media.playing.borrow() == playing {
+            // Only the time moved on.
+            self.show_timeline();
+            return;
+        }
         let cover = playing.as_ref().and_then(|now| now.cover.as_ref());
         if self.media.playing.borrow().as_ref().and_then(|now| now.cover.as_ref()) != cover {
-            self.media.colours.set(cover.map(main_colours).unwrap_or_default());
-            *self.media.cover.borrow_mut() = cover.cloned().map(cover_image);
+            self.media.colours.set(cover.map(|cover| main_colours(&cover.small)).unwrap_or_default());
+            *self.media.cover.borrow_mut() = cover.cloned().map(|Cover { small, large }| {
+                [cover_image(small, SMALL_RADIUS), cover_image(large, LARGE_RADIUS)]
+            });
         }
         *self.media.playing.borrow_mut() = playing;
         let Some(ui) = self.ui.upgrade() else { return };
@@ -136,11 +167,15 @@ impl App {
         let sample = NowPlaying {
             title: text::TOUR_SONG.0.to_owned(),
             artist: text::TOUR_SONG.1.to_owned(),
+            album: String::new(),
             cover: None,
             playing: true,
             can_play_pause: true,
             can_previous: true,
             can_next: true,
+            shuffle: None,
+            repeat: None,
+            timeline: None,
         };
         let playing = self.media.playing.borrow();
         let playing = playing.as_ref().or(tour.then_some(&sample));
@@ -149,13 +184,17 @@ impl App {
             && (tour || !self.tour_running());
         let Some(playing) = playing.filter(|_| room) else {
             ui.set_media_shown(false);
+            ui.set_media_open(false);
             return 0.0;
         };
         ui.set_media_title(playing.title.as_str().into());
         ui.set_media_artist(playing.artist.as_str().into());
+        ui.set_media_album(playing.album.as_str().into());
         let cover = self.media.cover.borrow().clone();
         ui.set_media_has_cover(cover.is_some());
-        ui.set_media_cover(cover.unwrap_or_default());
+        let [small, large] = cover.unwrap_or_default();
+        ui.set_media_cover(small);
+        ui.set_media_large_cover(large);
         let [near, far] = self.media.colours.get();
         ui.set_glow_near(near);
         ui.set_glow_far(far);
@@ -163,8 +202,79 @@ impl App {
         ui.set_media_can_pause(playing.can_play_pause);
         ui.set_media_can_previous(playing.can_previous);
         ui.set_media_can_next(playing.can_next);
+        ui.set_media_can_shuffle(playing.shuffle.is_some());
+        ui.set_media_shuffled(playing.shuffle == Some(true));
+        ui.set_media_can_repeat(playing.repeat.is_some());
+        ui.set_media_repeated(playing.repeat.is_some_and(|repeat| repeat != Repeat::Off));
+        ui.set_media_repeat_one(playing.repeat == Some(Repeat::One));
+        set_timeline(ui, playing.timeline.as_ref(), playing.playing);
         ui.set_media_shown(true);
-        layout::MEDIA_STRIP
+        if ui.get_media_open() { layout::MEDIA_OPEN } else { layout::MEDIA_STRIP }
+    }
+
+    /// A click on the song opens it in place, or closes it again.
+    pub(crate) fn open_media(&self, open: bool) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        if !ui.get_media_shown() || self.tour_running() {
+            return;
+        }
+        ui.set_media_open(open);
+        self.set_height(self.base_height.get(), BACK_MS, false);
+    }
+
+    /// Moves the timeline on: twice a second while a song plays in the open panel.
+    pub(crate) fn show_timeline(&self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        if let Some(now) = self.media.playing.borrow().as_ref() {
+            set_timeline(&ui, now.timeline.as_ref(), now.playing);
+        }
+    }
+
+    /// The time at a part (0 to 1) of the song, while its timeline is dragged.
+    pub(crate) fn media_clock(&self, part: f32) -> SharedString {
+        let playing = self.media.playing.borrow();
+        let timeline = playing.as_ref().and_then(|now| now.timeline.as_ref());
+        timeline.map(|timeline| countdown(part_of(timeline, part).as_secs()).into()).unwrap_or_default()
+    }
+
+    /// The timeline was let go at a part (0 to 1) of the song.
+    pub(crate) fn seek_media(&self, part: f32) {
+        let position = match self.media.playing.borrow_mut().as_mut().and_then(|now| now.timeline.as_mut()) {
+            Some(timeline) if timeline.can_seek => {
+                let position = part_of(timeline, part);
+                // Shown at once: the player confirms it a moment later.
+                *timeline = timeline.moved_to(position);
+                position
+            }
+            _ => return,
+        };
+        self.show_timeline();
+        self.log("media: seek");
+        if let Some(players) = self.media.players.borrow().as_ref() {
+            players.seek(position);
+        }
+    }
+
+    pub(crate) fn switch_shuffle(&self) {
+        let Some(on) = self.media.playing.borrow().as_ref().and_then(|now| now.shuffle) else { return };
+        self.log("media: shuffle");
+        if let Some(players) = self.media.players.borrow().as_ref() {
+            players.shuffle(!on);
+        }
+    }
+
+    /// Off, the whole list, this song, off.
+    pub(crate) fn step_repeat(&self) {
+        let next = match self.media.playing.borrow().as_ref().and_then(|now| now.repeat) {
+            Some(Repeat::Off) => Repeat::All,
+            Some(Repeat::All) => Repeat::One,
+            Some(Repeat::One) => Repeat::Off,
+            None => return,
+        };
+        self.log("media: repeat");
+        if let Some(players) = self.media.players.borrow().as_ref() {
+            players.repeat(next);
+        }
     }
 
     /// Whether the player can do this right now. Without a player, nothing is possible.

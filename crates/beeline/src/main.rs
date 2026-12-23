@@ -200,6 +200,12 @@ fn run() -> Result<(), slint::PlatformError> {
     ui.on_media_previous(|| with_app(|app| app.press_media(MediaKey::Previous)));
     ui.on_media_play_pause(|| with_app(|app| app.press_play_pause()));
     ui.on_media_next(|| with_app(|app| app.press_media(MediaKey::Next)));
+    ui.on_media_toggle(|open| with_app(|app| app.open_media(open)));
+    ui.on_media_shuffle(|| with_app(|app| app.switch_shuffle()));
+    ui.on_media_repeat(|| with_app(|app| app.step_repeat()));
+    ui.on_media_seek(|part| with_app(|app| app.seek_media(part)));
+    ui.on_media_tick(|| with_app(|app| app.show_timeline()));
+    ui.on_media_clock(|part| with_app_or(SharedString::new(), |app| app.media_clock(part)));
     ui.on_step_media(|delta| with_app(|app| app.step_media(delta)));
     ui.on_tour_next(|| with_app(|app| app.tour_next()));
     ui.on_tour_previous(|| with_app(|app| app.tour_previous()));
@@ -448,6 +454,7 @@ impl App {
         ui.set_notice_title(SharedString::new());
         ui.set_notice_detail(SharedString::new());
         ui.set_settings_open(false);
+        ui.set_media_open(false);
         ui.set_notice_offline(false);
         self.reset_calculator(&ui);
         self.results.borrow_mut().clear();

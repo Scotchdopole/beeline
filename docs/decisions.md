@@ -392,8 +392,11 @@ Windows. It is GPL-3.0, so only the approach was looked at; no code was taken.
 - **Looking twice a second while the panel is open** instead of event handlers: nothing runs while Beeline is hidden, and
   every call has a time limit, so a player that hangs can't hold it up.
 - **Covers** are decoded and scaled by Windows (`BitmapDecoder`) on the media thread, for a new song and for three seconds after
-  it, because players often send the title before its cover. The corners are rounded in the picture: Slint's software
-  renderer only clips to rectangles.
+  it, because players often send the title before its cover. Each is scaled twice, for the closed and the opened row, and
+  the corners are rounded in the picture.
+- **The timeline** is read with everything else, but players only say now and then where they are. In between, the position is
+  worked out from the time since, twice a second and only while the panel is open. A drag sends one jump, when it is let go;
+  the panel shows it at once and takes it back if the player refuses.
 - **The cover glow** is an elliptical gradient of the panel itself, so its corners follow the panel while it resizes. Its two
   colors come from the cover: pixels grouped by hue, colorful ones counting more, dark ones lifted so they show. This is the
   one place where the interface takes on a color, and it is the song's, not an accent of Beeline.

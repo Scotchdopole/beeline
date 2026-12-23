@@ -215,19 +215,296 @@ component MediaButton inherits Rectangle {
     callback clicked;
     in property <string> glyph;
     in property <string> label;
+    in property <bool> enabled: true;
+    // Shuffle and repeat: quiet while off, with a dot while on.
+    in property <bool> switch;
+    in property <bool> on;
     width: 36px;
     height: 32px;
     border-radius: Theme.radius-button;
     background: touch.pressed ? Theme.fill-control-pressed : touch.has-hover ? Theme.fill-control-hover : transparent;
     accessible-role: button;
     accessible-label: root.label;
-    accessible-action-default => { root.clicked(); }
-    touch := TouchArea { clicked => { root.clicked(); } }
+    accessible-enabled: root.enabled;
+    accessible-checkable: root.switch;
+    accessible-checked: root.on;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
     Text {
         text: root.glyph;
         font-family: Theme.font-icons;
         font-size: 15px;
-        color: Theme.text-secondary;
+        color: !root.switch ? Theme.text-secondary : root.on ? Theme.text-primary : Theme.text-muted;
+    }
+    if root.on: Rectangle {
+        y: parent.height - 4px;
+        width: 4px;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.text-primary;
+    }
+}
+
+// What is playing. Closed: one row with a thin timeline along the panel's bottom edge. A click
+// on the song opens it in place: bigger cover, timeline to drag, shuffle and repeat. Everything
+// is placed by hand, so that it can move from one state to the other.
+component Song inherits Rectangle {
+    in property <bool> open;
+    in property <bool> motion;
+    in property <string> title;
+    in property <string> artist;
+    in property <string> album;
+    in property <bool> has-cover;
+    in property <image> cover;
+    in property <image> large-cover;
+    in property <bool> playing;
+    in property <bool> can-pause;
+    in property <bool> can-previous;
+    in property <bool> can-next;
+    in property <bool> can-shuffle;
+    in property <bool> shuffled;
+    in property <bool> can-repeat;
+    in property <bool> repeated;
+    in property <bool> repeat-one;
+    in property <bool> has-timeline;
+    in property <bool> can-seek;
+    // 0 to 1.
+    in property <float> progress;
+    in property <string> time;
+    in property <string> length;
+    callback toggle();
+    callback previous();
+    callback play-pause();
+    callback next();
+    callback shuffle();
+    callback repeat();
+    callback seek(float);
+    pure callback clock(float) -> string;
+
+    property <duration> move: root.motion ? 320ms : 0ms;
+    // The buttons from right to left; each takes 38 px, and only if there is one.
+    property <length> next-x: Theme.panel-width - 14px - 36px - (root.open && root.can-repeat ? 38px : 0px);
+    property <length> pause-x: root.next-x - (root.can-next ? 38px : 0px);
+    property <length> previous-x: root.pause-x - (root.can-pause ? 38px : 0px);
+    property <length> shuffle-x: root.previous-x - (root.can-previous ? 38px : 0px);
+    // Where the leftmost button starts, less a gap.
+    property <length> text-end: root.shuffle-x + 38px - 12px - (root.open && root.can-shuffle ? 38px : 0px);
+    property <length> text-x: root.open ? 126px : 58px;
+    property <length> text-room: root.text-end - root.text-x;
+    // Closed, title and artist share the line: a long title leaves the artist some of it.
+    property <length> title-width: root.open || root.artist == "" ? root.text-room
+        : min(title-size.preferred-width, max(root.text-room * 0.6, root.text-room - 12px - artist-size.preferred-width));
+    property <length> buttons-y: root.open ? 21px : 6px;
+
+    height: root.open ? 120px : 44px;
+
+    title-size := Text { visible: false; text: root.title; font-family: Theme.font-text; font-size: 14px; font-weight: 600; }
+    artist-size := Text { visible: false; text: root.artist; font-family: Theme.font-text; font-size: 12px; }
+    length-size := Text { visible: false; text: root.length; font-family: Theme.font-small; font-size: 12px; }
+
+    // The song itself: everything left of the buttons, and all of the big cover.
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: root.text-end;
+        height: root.open ? 78px : 44px;
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: root.open ? "Close song details" : "Song details";
+        accessible-action-default => { root.toggle(); }
+        clicked => { root.toggle(); }
+    }
+    if root.open: TouchArea {
+        x: 0;
+        y: 0;
+        width: 116px;
+        height: 120px;
+        mouse-cursor: pointer;
+        clicked => { root.toggle(); }
+    }
+
+    picture := Rectangle {
+        x: 20px;
+        y: root.open ? 16px : 8px;
+        width: root.open ? 88px : Theme.icon-size;
+        height: self.width;
+        animate y, width { duration: root.move; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+        if root.has-cover: Image {
+            width: 100%;
+            height: 100%;
+            source: picture.width > Theme.icon-size ? root.large-cover : root.cover;
+        }
+        // No cover: a note, on a tile while open.
+        if !root.has-cover: Rectangle {
+            border-radius: 14px;
+            background: root.open ? Theme.fill-control : transparent;
+            Text {
+                text: "\u{E8D6}";
+                font-family: Theme.font-icons;
+                font-size: root.open ? 30px : 16px;
+                color: Theme.text-muted;
+            }
+        }
+    }
+
+    Text {
+        x: root.text-x;
+        y: root.open ? 18px : 12px;
+        width: root.title-width;
+        height: 20px;
+        text: root.title;
+        font-family: Theme.font-text;
+        font-size: root.open ? 16px : 14px;
+        font-weight: 600;
+        color: Theme.text-primary;
+        vertical-alignment: center;
+        overflow: elide;
+        animate x, y, font-size { duration: root.move; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+    }
+    Text {
+        x: root.open ? root.text-x : root.text-x + root.title-width + 12px;
+        y: root.open ? 40px : 12px;
+        width: root.open ? root.text-room : max(0px, root.text-room - root.title-width - 12px);
+        height: 20px;
+        text: !root.open || root.album == "" ? root.artist : root.artist == "" ? root.album : root.artist + ", " + root.album;
+        font-family: Theme.font-text;
+        font-size: root.open ? 13px : 12px;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+        overflow: elide;
+        animate x, y, font-size { duration: root.move; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+    }
+
+    if root.can-shuffle: MediaButton {
+        x: root.shuffle-x;
+        y: root.buttons-y;
+        opacity: root.open ? 1 : 0;
+        visible: self.opacity > 0;
+        enabled: root.open;
+        switch: true;
+        on: root.shuffled;
+        glyph: "\u{E8B1}";
+        label: "Shuffle";
+        clicked => { root.shuffle(); }
+        animate x, y { duration: root.move; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+        animate opacity { duration: root.motion ? 200ms : 0ms; easing: ease-out; }
+    }
+    if root.can-previous: MediaButton {
+        x: root.previous-x;
+        y: root.buttons-y;
+        glyph: "\u{E892}";
+        label: "Previous track";
+        clicked => { root.previous(); }
+        animate x, y { duration: root.move; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+    }
+    if root.can-pause: MediaButton {
+        x: root.pause-x;
+        y: root.buttons-y;
+        glyph: root.playing ? "\u{E769}" : "\u{E768}";
+        label: root.playing ? "Pause" : "Play";
+        clicked => { root.play-pause(); }
+        animate x, y { duration: root.move; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+    }
+    if root.can-next: MediaButton {
+        x: root.next-x;
+        y: root.buttons-y;
+        glyph: "\u{E893}";
+        label: "Next track";
+        clicked => { root.next(); }
+        animate x, y { duration: root.move; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+    }
+    if root.can-repeat: MediaButton {
+        x: Theme.panel-width - 14px - 36px;
+        y: root.buttons-y;
+        opacity: root.open ? 1 : 0;
+        visible: self.opacity > 0;
+        enabled: root.open;
+        switch: true;
+        on: root.repeated;
+        glyph: root.repeat-one ? "\u{E8ED}" : "\u{E8EE}";
+        label: root.repeat-one ? "Repeat this song" : "Repeat";
+        clicked => { root.repeat(); }
+        animate y { duration: root.move; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+        animate opacity { duration: root.motion ? 200ms : 0ms; easing: ease-out; }
+    }
+
+    if root.has-timeline: line := Rectangle {
+        property <bool> dragging;
+        // Where the timeline is held while dragging.
+        property <float> held;
+        property <float> shown: self.dragging ? self.held : root.progress;
+        // Esc closes the song even in the middle of a drag, which then counts for nothing.
+        property <bool> opened: root.open;
+        changed opened => { self.dragging = false; }
+        property <length> bar-x: root.open ? 126px + length-size.preferred-width + 16px : 0px;
+        width: 100%;
+        height: 100%;
+
+        bar := Rectangle {
+            x: line.bar-x;
+            y: root.open ? 88px : 42px;
+            width: root.open ? Theme.panel-width - line.bar-x - 20px - length-size.preferred-width - 16px : Theme.panel-width;
+            height: root.open ? 4px : 2px;
+            border-radius: root.open ? 2px : 0px;
+            background: root.open ? Theme.fill-key-strong : Theme.stroke-hairline;
+            animate x, y, width, height { duration: root.move; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+            Rectangle {
+                x: 0;
+                width: parent.width * line.shown;
+                height: 100%;
+                border-radius: parent.border-radius;
+                background: root.open ? Theme.text-primary : Theme.text-muted;
+            }
+        }
+        if root.can-seek: Rectangle {
+            x: bar.x + bar.width * line.shown - 6px;
+            y: bar.y + bar.height / 2 - 6px;
+            width: 12px;
+            height: 12px;
+            border-radius: 6px;
+            background: #ffffff;
+            opacity: root.open ? 1 : 0;
+            animate opacity { duration: root.motion ? 200ms : 0ms; easing: ease-out; }
+        }
+        for right in [false, true]: Text {
+            x: right ? Theme.panel-width - 20px - self.width : 126px;
+            y: 80px;
+            width: right ? length-size.preferred-width : length-size.preferred-width + 4px;
+            height: 20px;
+            text: right ? root.length : line.dragging ? root.clock(line.held) : root.time;
+            font-family: Theme.font-small;
+            font-size: 12px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+            opacity: root.open ? 1 : 0;
+            animate opacity { duration: root.motion ? 200ms : 0ms; easing: ease-out; }
+        }
+        // Taller than the line, so it is easy to catch. The player jumps once it is let go.
+        if root.open && root.can-seek: grab := TouchArea {
+            function part() -> float { return clamp((self.mouse-x - 6px) / (self.width - 12px), 0, 1); }
+            x: line.bar-x - 6px;
+            y: 78px;
+            width: Theme.panel-width - line.bar-x - 20px - length-size.preferred-width - 16px + 12px;
+            height: 24px;
+            mouse-cursor: pointer;
+            accessible-role: slider;
+            accessible-label: "Position in the song";
+            accessible-value: root.time;
+            accessible-action-increment => { root.seek(min(1, root.progress + 0.05)); }
+            accessible-action-decrement => { root.seek(max(0, root.progress - 0.05)); }
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                    line.held = self.part();
+                    line.dragging = true;
+                } else if (event.kind == PointerEventKind.up && line.dragging) {
+                    root.seek(line.held);
+                    line.dragging = false;
+                } else if (event.kind == PointerEventKind.cancel) {
+                    line.dragging = false;
+                }
+            }
+            moved => { if (line.dragging) { line.held = self.part(); } }
+        }
     }
 }
 
@@ -662,7 +939,11 @@ export component SearchPanel inherits Window {
     in property <string> media-title;
     in property <string> media-artist;
     in property <bool> media-has-cover;
+    in property <string> media-album;
     in property <image> media-cover;
+    in property <image> media-large-cover;
+    // Opened by a click on the song.
+    in-out property <bool> media-open;
     // The cover's two main colours, for the glow behind it (a setting).
     in property <color> glow-near;
     in property <color> glow-far;
@@ -671,6 +952,16 @@ export component SearchPanel inherits Window {
     in property <bool> media-can-pause;
     in property <bool> media-can-previous;
     in property <bool> media-can-next;
+    in property <bool> media-can-shuffle;
+    in property <bool> media-shuffled;
+    in property <bool> media-can-repeat;
+    in property <bool> media-repeated;
+    in property <bool> media-repeat-one;
+    in property <bool> media-has-timeline;
+    in property <bool> media-can-seek;
+    in property <float> media-progress;
+    in property <string> media-time;
+    in property <string> media-length;
 
     // Introduction: the panel types examples itself, the caption explains them.
     in property <bool> tour-open;
@@ -715,6 +1006,14 @@ export component SearchPanel inherits Window {
     callback media-previous();
     callback media-play-pause();
     callback media-next();
+    callback media-toggle(bool);
+    callback media-shuffle();
+    callback media-repeat();
+    // To a part (0 to 1) of the song.
+    callback media-seek(float);
+    // The timeline moves on.
+    callback media-tick();
+    pure callback media-clock(float) -> string;
     callback tour-next();
     callback tour-previous();
     callback tour-end();
@@ -799,6 +1098,12 @@ export component SearchPanel inherits Window {
         font-weight: 600;
     }
 
+    Timer {
+        interval: 500ms;
+        running: root.open && root.media-shown && root.media-playing && root.media-has-timeline;
+        triggered => { root.media-tick(); }
+    }
+
     panel := Rectangle {
         x: root.margin;
         y: root.margin - (root.lifted ? 4px : 0px);
@@ -822,14 +1127,16 @@ export component SearchPanel inherits Window {
         drop-shadow-color: root.solid ? Theme.shadow : transparent;
         clip: true;
 
-        // The song's cover lights up the panel: strongest behind the cover (34 px from the
-        // left, the middle of its row), gone towards the end of the search text.
+        // The song's cover lights up the panel: strongest behind the middle of the cover,
+        // gone towards the end of the search text.
         if root.media-shown && root.media-has-cover && root.glow-on: Rectangle {
-            property <length> middle: Theme.field-height + (root.timers-left.length > 0 ? 37px : 0px) + 23px;
+            property <length> middle: Theme.field-height + (root.timers-left.length > 0 ? 37px : 0px) + (root.media-open ? 61px : 23px);
+            property <length> centre: root.media-open ? 64px : 34px;
+            animate middle, centre { duration: root.motion ? 320ms : 0ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
             width: 100%;
             height: 100%;
             border-radius: Theme.radius-window;
-            background: @radial-gradient(ellipse 325px 145px at 34px self.middle,
+            background: @radial-gradient(ellipse 325px 145px at self.centre self.middle,
                 root.glow-near.with-alpha(42%) 0%, root.glow-far.with-alpha(16%) 50%, root.glow-far.with-alpha(0%) 100%);
         }
 
@@ -981,71 +1288,37 @@ export component SearchPanel inherits Window {
                 background: Theme.stroke-hairline;
             }
 
-            // The song, with the buttons its player offers.
-            if root.media-shown: HorizontalLayout {
-                height: 44px;
-                padding-left: Theme.text-inset;
-                padding-right: 14px;
-                spacing: 14px;
-                // As wide as the search icon above it; the cover is centred on it, which
-                // puts it in line with the icons of the results.
-                Rectangle {
-                    width: 20px;
-                    if root.media-has-cover: Image {
-                        x: (parent.width - self.width) / 2;
-                        width: Theme.icon-size;
-                        height: Theme.icon-size;
-                        source: root.media-cover;
-                    }
-                    // No cover: a note.
-                    if !root.media-has-cover: Text {
-                        text: "\u{E8D6}";
-                        font-family: Theme.font-icons;
-                        font-size: 16px;
-                        color: Theme.text-muted;
-                    }
-                }
-                HorizontalLayout {
-                    horizontal-stretch: 1;
-                    alignment: start;
-                    spacing: 12px;
-                    Text {
-                        text: root.media-title;
-                        font-family: Theme.font-text;
-                        font-size: 14px;
-                        font-weight: 600;
-                        color: Theme.text-primary;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-                    if root.media-artist != "": Text {
-                        text: root.media-artist;
-                        font-family: Theme.font-text;
-                        font-size: 12px;
-                        color: Theme.text-muted;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-                }
-                HorizontalLayout {
-                    spacing: 2px;
-                    if root.media-can-previous: VerticalLayout {
-                        alignment: center;
-                        MediaButton { glyph: "\u{E892}"; label: "Previous track"; clicked => { root.media-previous(); } }
-                    }
-                    if root.media-can-pause: VerticalLayout {
-                        alignment: center;
-                        MediaButton {
-                            glyph: root.media-playing ? "\u{E769}" : "\u{E768}";
-                            label: root.media-playing ? "Pause" : "Play";
-                            clicked => { root.media-play-pause(); }
-                        }
-                    }
-                    if root.media-can-next: VerticalLayout {
-                        alignment: center;
-                        MediaButton { glyph: "\u{E893}"; label: "Next track"; clicked => { root.media-next(); } }
-                    }
-                }
+            if root.media-shown: Song {
+                open: root.media-open;
+                motion: root.motion;
+                title: root.media-title;
+                artist: root.media-artist;
+                album: root.media-album;
+                has-cover: root.media-has-cover;
+                cover: root.media-cover;
+                large-cover: root.media-large-cover;
+                playing: root.media-playing;
+                can-pause: root.media-can-pause;
+                can-previous: root.media-can-previous;
+                can-next: root.media-can-next;
+                can-shuffle: root.media-can-shuffle;
+                shuffled: root.media-shuffled;
+                can-repeat: root.media-can-repeat;
+                repeated: root.media-repeated;
+                repeat-one: root.media-repeat-one;
+                has-timeline: root.media-has-timeline;
+                can-seek: root.media-can-seek;
+                progress: root.media-progress;
+                time: root.media-time;
+                length: root.media-length;
+                toggle => { root.media-toggle(!root.media-open); }
+                previous => { root.media-previous(); }
+                play-pause => { root.media-play-pause(); }
+                next => { root.media-next(); }
+                shuffle => { root.media-shuffle(); }
+                repeat => { root.media-repeat(); }
+                seek(part) => { root.media-seek(part); }
+                clock(part) => { root.media-clock(part) }
             }
 
             if root.results.length > 0 || root.message != "" || root.conversion: Rectangle {
