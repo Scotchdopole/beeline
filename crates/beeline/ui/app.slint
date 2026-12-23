@@ -280,7 +280,19 @@ component Song inherits Rectangle {
     callback repeat();
     callback seek(float);
     pure callback clock(float) -> string;
+    // The played part of the opened timeline waves with the music: how high (0: flat) and where
+    // on its way. The path is made for the length of that part in pixels.
+    in property <float> wave;
+    in property <float> wave-phase;
+    pure callback wave-path(float, float, float) -> string;
+    // Scrolling turns the volume, which stands in for the artist for a moment.
+    in property <int> volume;
+    in property <bool> volume-muted;
+    in property <bool> volume-shown;
+    callback scroll(length);
 
+    // Width of the second text beside the title.
+    property <length> second-width: root.volume-shown ? max(artist-size.preferred-width, 64px) : artist-size.preferred-width;
     property <duration> move: root.motion ? 320ms : 0ms;
     // The buttons from right to left; each takes 38 px, and only if there is one.
     property <length> next-x: Theme.panel-width - 14px - 36px - (root.open && root.can-repeat ? 38px : 0px);
@@ -292,8 +304,8 @@ component Song inherits Rectangle {
     property <length> text-x: root.open ? 126px : 58px;
     property <length> text-room: root.text-end - root.text-x;
     // Closed, title and artist share the line: a long title leaves the artist some of it.
-    property <length> title-width: root.open || root.artist == "" ? root.text-room
-        : min(title-size.preferred-width, max(root.text-room * 0.6, root.text-room - 12px - artist-size.preferred-width));
+    property <length> title-width: root.open || (root.artist == "" && !root.volume-shown) ? root.text-room
+        : min(title-size.preferred-width, max(root.text-room * 0.6, root.text-room - 12px - root.second-width));
     property <length> buttons-y: root.open ? 21px : 6px;
 
     height: root.open ? 120px : 44px;
@@ -301,6 +313,14 @@ component Song inherits Rectangle {
     title-size := Text { visible: false; text: root.title; font-family: Theme.font-text; font-size: 14px; font-weight: 600; }
     artist-size := Text { visible: false; text: root.artist; font-family: Theme.font-text; font-size: 12px; }
     length-size := Text { visible: false; text: root.length; font-family: Theme.font-small; font-size: 12px; }
+
+    // Behind everything else, which lets the mouse wheel through.
+    TouchArea {
+        scroll-event(event) => {
+            root.scroll(event.delta-y);
+            accept
+        }
+    }
 
     // The song itself: everything left of the buttons, and all of the big cover.
     TouchArea {
@@ -349,9 +369,10 @@ component Song inherits Rectangle {
 
     Text {
         x: root.text-x;
-        y: root.open ? 18px : 12px;
+        // Tall enough for the tails of letters like g in the bigger size.
+        y: root.open ? 16px : 10px;
         width: root.title-width;
-        height: 20px;
+        height: 24px;
         text: root.title;
         font-family: Theme.font-text;
         font-size: root.open ? 16px : 14px;
@@ -361,7 +382,7 @@ component Song inherits Rectangle {
         overflow: elide;
         animate x, y, font-size { duration: root.move; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
     }
-    Text {
+    second := Text {
         x: root.open ? root.text-x : root.text-x + root.title-width + 12px;
         y: root.open ? 40px : 12px;
         width: root.open ? root.text-room : max(0px, root.text-room - root.title-width - 12px);
@@ -372,7 +393,31 @@ component Song inherits Rectangle {
         color: Theme.text-muted;
         vertical-alignment: center;
         overflow: elide;
+        visible: !root.volume-shown;
         animate x, y, font-size { duration: root.move; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+    }
+    if root.volume-shown: Text {
+        x: second.x;
+        y: second.y;
+        height: 20px;
+        text: root.volume-muted ? "\u{E74F}" : root.volume == 0 ? "\u{E992}" : root.volume < 34 ? "\u{E993}"
+            : root.volume < 67 ? "\u{E994}" : "\u{E995}";
+        font-family: Theme.font-icons;
+        font-size: 15px;
+        color: Theme.text-secondary;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+    if root.volume-shown: Text {
+        x: second.x + 22px;
+        y: second.y;
+        height: 20px;
+        text: root.volume + "%";
+        font-family: Theme.font-text;
+        font-size: second.font-size;
+        color: Theme.text-secondary;
+        vertical-alignment: center;
+        accessible-label: "Volume " + root.volume + "%";
     }
 
     if root.can-shuffle: MediaButton {
@@ -437,6 +482,12 @@ component Song inherits Rectangle {
         property <bool> opened: root.open;
         changed opened => { self.dragging = false; }
         property <length> bar-x: root.open ? 126px + length-size.preferred-width + 16px : 0px;
+        // Rectangles are drawn in whole pixels, which would make the slow line jerk: its end is
+        // split into whole pixels and the part of the next one.
+        property <length> end: bar.width * self.shown;
+        property <length> whole: floor(self.end / 1phx) * 1phx;
+        property <float> part: (self.end - self.whole) / 1phx;
+        property <bool> waving: root.open && root.wave > 0;
         width: 100%;
         height: 100%;
 
@@ -450,19 +501,49 @@ component Song inherits Rectangle {
             animate x, y, width, height { duration: root.move; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
             Rectangle {
                 x: 0;
-                width: parent.width * line.shown;
+                visible: !line.waving;
+                width: line.whole;
                 height: 100%;
                 border-radius: parent.border-radius;
                 background: root.open ? Theme.text-primary : Theme.text-muted;
             }
+            Rectangle {
+                visible: !line.waving;
+                x: line.whole;
+                width: 1phx;
+                height: 100%;
+                background: root.open ? Theme.text-primary : Theme.text-muted;
+                opacity: line.part;
+            }
         }
+        if line.waving: Path {
+            // Slint takes the thickness of the line off the size: without this, the wave would
+            // be drawn smaller than the bar.
+            x: bar.x - self.stroke-width / 2;
+            y: bar.y + bar.height / 2 - 12px - self.stroke-width / 2;
+            width: bar.width + self.stroke-width;
+            height: 24px + self.stroke-width;
+            viewbox-width: bar.width / 1px;
+            viewbox-height: 24;
+            commands: root.wave-path(line.end / 1px, root.wave, root.wave-phase);
+            stroke: Theme.text-primary;
+            // As thick as the flat line while it is low, a little finer when it moves.
+            stroke-width: 4px - min(1, root.wave * 3) * 1px;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+            fill: transparent;
+        }
+        // The handle is a gradient, whose middle can lie between two pixels.
         if root.can-seek: Rectangle {
-            x: bar.x + bar.width * line.shown - 6px;
-            y: bar.y + bar.height / 2 - 6px;
-            width: 12px;
-            height: 12px;
-            border-radius: 6px;
-            background: #ffffff;
+            property <length> middle-x: 8px + line.part * 1phx;
+            property <length> middle-y: 8px;
+            property <length> edge: 6px + 0.5phx;
+            property <float> solid: (6px - 0.5phx) / self.edge;
+            x: bar.x + line.whole - 8px;
+            y: bar.y + bar.height / 2 - 8px;
+            width: 17px;
+            height: 16px;
+            background: @radial-gradient(circle self.edge at self.middle-x self.middle-y, #ffffff 0%, #ffffff self.solid * 100%, #ffffff00 100%);
             opacity: root.open ? 1 : 0;
             animate opacity { duration: root.motion ? 200ms : 0ms; easing: ease-out; }
         }
@@ -844,7 +925,7 @@ component SettingRow inherits Rectangle {
     in property <bool> selected;
     in property <bool> motion;
     callback clicked;
-    height: 52px;
+    height: 44px;
     border-radius: Theme.radius-row;
     background: root.selected ? Theme.fill-selected : transparent;
     accessible-role: list-item;
@@ -948,6 +1029,8 @@ export component SearchPanel inherits Window {
     in property <color> glow-near;
     in property <color> glow-far;
     in property <bool> glow-on: true;
+    // The played part of the timeline waves with the music (a setting).
+    in property <bool> wave-on: true;
     in property <bool> media-playing;
     in property <bool> media-can-pause;
     in property <bool> media-can-previous;
@@ -962,6 +1045,12 @@ export component SearchPanel inherits Window {
     in property <float> media-progress;
     in property <string> media-time;
     in property <string> media-length;
+    in property <float> media-wave;
+    in property <float> media-wave-phase;
+    // The volume of the PC, for a moment after it was changed.
+    in property <int> volume;
+    in property <bool> volume-muted;
+    in property <bool> volume-shown;
 
     // Introduction: the panel types examples itself, the caption explains them.
     in property <bool> tour-open;
@@ -1014,6 +1103,8 @@ export component SearchPanel inherits Window {
     // The timeline moves on.
     callback media-tick();
     pure callback media-clock(float) -> string;
+    pure callback media-wave-path(float, float, float) -> string;
+    callback media-scroll(length);
     callback tour-next();
     callback tour-previous();
     callback tour-end();
@@ -1033,6 +1124,7 @@ export component SearchPanel inherits Window {
     callback step-currency(int);
     callback step-media(int);
     callback toggle-glow();
+    callback toggle-wave();
     callback toggle-updates();
     callback open-release-page();
     callback toggle-keypad();
@@ -1099,8 +1191,9 @@ export component SearchPanel inherits Window {
     }
 
     Timer {
-        interval: 500ms;
-        running: root.open && root.media-shown && root.media-playing && root.media-has-timeline;
+        interval: !root.motion ? 500ms : root.media-open && root.wave-on ? 33ms : 50ms;
+        // After a pause it goes on until the wave lies flat.
+        running: root.open && root.media-shown && root.media-has-timeline && (root.media-playing || root.media-wave > 0);
         triggered => { root.media-tick(); }
     }
 
@@ -1319,6 +1412,13 @@ export component SearchPanel inherits Window {
                 repeat => { root.media-repeat(); }
                 seek(part) => { root.media-seek(part); }
                 clock(part) => { root.media-clock(part) }
+                wave: root.media-wave;
+                wave-phase: root.media-wave-phase;
+                wave-path(width, level, phase) => { root.media-wave-path(width, level, phase) }
+                volume: root.volume;
+                volume-muted: root.volume-muted;
+                volume-shown: root.volume-shown;
+                scroll(distance) => { root.media-scroll(distance); }
             }
 
             if root.results.length > 0 || root.message != "" || root.conversion: Rectangle {
@@ -1558,11 +1658,11 @@ export component SearchPanel inherits Window {
                         return accept;
                     }
                     if (event.text == Key.DownArrow || event.text == Key.Tab) {
-                        root.settings-row = Math.mod(root.settings-row + 1, 6);
+                        root.settings-row = Math.mod(root.settings-row + 1, 7);
                         return accept;
                     }
                     if (event.text == Key.UpArrow || event.text == Key.Backtab) {
-                        root.settings-row = Math.mod(root.settings-row + 5, 6);
+                        root.settings-row = Math.mod(root.settings-row + 6, 7);
                         return accept;
                     }
                     if (event.text == Key.LeftArrow && root.settings-row == 2) {
@@ -1587,7 +1687,8 @@ export component SearchPanel inherits Window {
                         if (root.settings-row == 2) { root.step-currency(1); }
                         if (root.settings-row == 3) { root.step-media(1); }
                         if (root.settings-row == 4) { root.toggle-glow(); }
-                        if (root.settings-row == 5) { root.toggle-updates(); }
+                        if (root.settings-row == 5) { root.toggle-wave(); }
+                        if (root.settings-row == 6) { root.toggle-updates(); }
                         return accept;
                     }
                     reject
@@ -1738,12 +1839,24 @@ export component SearchPanel inherits Window {
                             Toggle { on: root.glow-on; motion: root.motion; }
                         }
                         SettingRow {
-                            title: "Check for updates";
-                            detail: "Once a day, Beeline asks GitHub whether a new version is out.";
+                            title: "Living timeline";
+                            detail: "In the opened song, the played part of the line waves with the music.";
                             selected: root.settings-row == 5;
                             motion: root.motion;
                             clicked => {
                                 root.settings-row = 5;
+                                root.toggle-wave();
+                                settings-keys.focus();
+                            }
+                            Toggle { on: root.wave-on; motion: root.motion; }
+                        }
+                        SettingRow {
+                            title: "Check for updates";
+                            detail: "Once a day, Beeline asks GitHub whether a new version is out.";
+                            selected: root.settings-row == 6;
+                            motion: root.motion;
+                            clicked => {
+                                root.settings-row = 6;
                                 root.toggle-updates();
                                 settings-keys.focus();
                             }

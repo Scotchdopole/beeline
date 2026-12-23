@@ -45,6 +45,7 @@ Pure crates (`search`, `calc`, `convert`, `currency`) are fully unit-testable wi
 | **Rates** | Reads `rates.json`, downloads the ECB rates (≤ 1/day; after a failure again on panel open, ≤ every 15 min), writes `rates.json` | `invoke_from_event_loop`; panel opens send it a "check" over a channel |
 | **Config writer**, **Log** | Write `config.toml` (newest copy only) and the log file | channels from the UI thread |
 | **Media** | Reads the current player (Windows.Media.Control) twice a second while the panel is open, presses its buttons; sleeps otherwise | `invoke_from_event_loop`; panel open/close and buttons over a channel |
+| **Speakers** | Changes the volume of the PC (Core Audio) when the song is scrolled on, and reads its loudness while the opened song plays; sleeps otherwise | `invoke_from_event_loop` for the volume, an atomic for the loudness; jobs over a channel |
 | **Updates** | Latest GitHub release (≤ 1/day, on start and panel open; `update.json` remembers it) | `invoke_from_event_loop` |
 
 The UI thread never blocks on disk, COM enumeration or the network.

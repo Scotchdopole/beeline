@@ -1,18 +1,20 @@
 //! What is playing: a row under the empty search field with its cover, previous, pause and next.
-//! A click opens it in place, with the timeline, shuffle and repeat. Also "Pause", "Next track" and so on in the results. Which player counts is a
+//! A click opens it in place, with the timeline, shuffle and repeat; scrolling on it turns the
+//! volume. Also "Pause", "Next track" and so on in the results. Which player counts is a
 //! setting. Titles stay in memory: they are never logged, saved or sent.
 
 use std::cell::{Cell, RefCell};
-use std::time::Duration;
+use std::fmt::Write;
+use std::time::{Duration, Instant};
 
-use beeline_platform::{Cover, IconPixels, MediaKey, MediaPlayers, NowPlaying, Repeat, Timeline};
+use beeline_platform::{Cover, IconPixels, MediaKey, MediaPlayers, NowPlaying, Repeat, Speakers, Timeline, Volume};
 use slint::{Color, ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, SharedString};
 
 use crate::catalog::{MEDIA, Target};
 use crate::config::Media;
 use crate::timers::countdown;
 use crate::ui::SearchPanel;
-use crate::{App, BACK_MS, HEIGHT_MS, ICON_SIZE, State, layout, logfile, now, text};
+use crate::{App, BACK_MS, HEIGHT_MS, ICON_SIZE, State, layout, logfile, now, text, with_app};
 
 /// The cover in the opened row (the one in the closed row is as big as an app icon).
 const LARGE_COVER: f32 = 88.0;
@@ -23,6 +25,12 @@ const LARGE_RADIUS: f32 = 0.16;
 /// The brightest channel of a glow colour is at least this: darker ones would not show on
 /// the dark panel.
 const GLOW_BRIGHTNESS: f32 = 150.0;
+/// How far one notch of the mouse wheel scrolls. Touchpads send smaller pieces.
+const NOTCH: f32 = 60.0;
+/// Finer than anyone can see on the timeline: a long video isn't redrawn all the time.
+const PROGRESS_STEPS: f32 = 8000.0;
+/// How long the volume stands in for the artist.
+const VOLUME_SHOWN: Duration = Duration::from_millis(1200);
 
 #[derive(Default)]
 pub struct MediaState {
@@ -33,6 +41,60 @@ pub struct MediaState {
     cover: RefCell<Option<[Image; 2]>>,
     /// The two main colours of the cover, for the glow behind it.
     colours: Cell<[Color; 2]>,
+    pub speakers: RefCell<Option<Speakers>>,
+    listening: Cell<bool>,
+    wave: Cell<Wave>,
+    /// Scrolled, but not yet a whole notch.
+    scrolled: Cell<f32>,
+    volume_timer: slint::Timer,
+}
+
+/// The wave in the played part of the timeline.
+#[derive(Clone, Copy, Default)]
+struct Wave {
+    /// How high it is: 0 (flat) to 1.
+    level: f32,
+    /// Where it is on its way, in radians.
+    phase: f32,
+    moved: Option<Instant>,
+}
+
+impl Wave {
+    /// Rises quickly with the music and sinks slowly, so that it never twitches.
+    fn follow(self, loudness: f32, now: Instant) -> Self {
+        let seconds = self.moved.map_or(0.0, |moved| now.saturating_duration_since(moved).as_secs_f32().min(0.1));
+        let pace = if loudness > self.level { 0.09 } else { 0.5 };
+        let level = self.level + (loudness - self.level) * (1.0 - (-seconds / pace).exp());
+        Self {
+            level: if loudness == 0.0 && level < 0.01 { 0.0 } else { level },
+            phase: (self.phase + seconds) % std::f32::consts::TAU,
+            moved: Some(now),
+        }
+    }
+}
+
+/// Height of the box the wave is drawn in; must agree with `ui/app.slint`.
+const WAVE_BOX: f32 = 24.0;
+
+/// The played part of the timeline, `width` pixels long, as the commands of a path. It is flat
+/// at both ends, so that it always meets the handle.
+pub fn wave_path(width: f32, level: f32, phase: f32) -> String {
+    const START: f32 = 2.0;
+    let mut path = String::new();
+    if width <= START {
+        return path;
+    }
+    let mut x = START;
+    loop {
+        let ends = ((x - START) / 24.0).min((width - x) / 24.0).min(1.0);
+        let swell = 0.75 + 0.25 * (x * 0.037 + phase).sin();
+        let y = WAVE_BOX / 2.0 + (x * 0.16 - phase * 3.0).sin() * level * 5.5 * ends * swell;
+        let _ = write!(path, "{} {x:.2} {y:.2} ", if x == START { 'M' } else { 'L' });
+        if x >= width {
+            return path;
+        }
+        x = (x + 3.0).min(width);
+    }
 }
 
 /// Rounds the corners in the picture itself: the renderer only clips to rectangles.
@@ -92,6 +154,13 @@ fn cover_image(mut cover: IconPixels, radius: f32) -> Image {
     Image::from_rgba8_premultiplied(pixels)
 }
 
+/// Whole notches in what was scrolled so far, and what is left over. Turning back starts anew.
+fn notches(rest: f32, distance: f32) -> (i32, f32) {
+    let scrolled = if rest * distance < 0.0 { distance } else { rest + distance };
+    let whole = (scrolled / NOTCH).trunc();
+    (whole as i32, scrolled - whole * NOTCH)
+}
+
 fn part_of(timeline: &Timeline, part: f32) -> Duration {
     timeline.length.mul_f32(part.clamp(0.0, 1.0))
 }
@@ -101,7 +170,8 @@ fn set_timeline(ui: &SearchPanel, timeline: Option<&Timeline>, playing: bool) {
     let Some(timeline) = timeline else { return };
     let position = timeline.position(playing);
     ui.set_media_can_seek(timeline.can_seek);
-    ui.set_media_progress(position.as_secs_f32() / timeline.length.as_secs_f32());
+    let progress = position.as_secs_f32() / timeline.length.as_secs_f32();
+    ui.set_media_progress((progress * PROGRESS_STEPS).round() / PROGRESS_STEPS);
     ui.set_media_time(countdown(position.as_secs()).into());
     ui.set_media_length(countdown(timeline.length.as_secs()).into());
 }
@@ -109,6 +179,9 @@ fn set_timeline(ui: &SearchPanel, timeline: Option<&Timeline>, playing: bool) {
 impl App {
     /// Looks at the players only while the panel is open.
     pub(crate) fn watch_media(&self, open: bool) {
+        if !open {
+            self.listen(false);
+        }
         let source = if open { self.config.borrow().media.source() } else { None };
         if let Some(players) = self.media.players.borrow().as_ref() {
             let scale = self.ui.upgrade().map_or(1.0, |ui| ui.window().scale_factor());
@@ -185,6 +258,7 @@ impl App {
         let Some(playing) = playing.filter(|_| room) else {
             ui.set_media_shown(false);
             ui.set_media_open(false);
+            self.listen(false);
             return 0.0;
         };
         ui.set_media_title(playing.title.as_str().into());
@@ -222,8 +296,41 @@ impl App {
         self.set_height(self.base_height.get(), BACK_MS, false);
     }
 
-    /// Moves the timeline on: twice a second while a song plays in the open panel.
-    pub(crate) fn show_timeline(&self) {
+    /// Moves the timeline on, and its wave: many times a second while a song plays in the
+    /// open panel.
+    pub(crate) fn tick_media(&self) {
+        self.show_timeline();
+        let Some(ui) = self.ui.upgrade() else { return };
+        let moves = ui.get_media_open()
+            && ui.get_media_playing()
+            && self.config.borrow().living_timeline
+            && self.prefs.animations
+            && !self.tour_running();
+        self.listen(moves);
+        let loudness = if moves { self.media.speakers.borrow().as_ref().map_or(0.0, Speakers::loudness) } else { 0.0 };
+        let wave = self.media.wave.get().follow(loudness, Instant::now());
+        self.media.wave.set(wave);
+        ui.set_media_wave(wave.level);
+        if wave.level > 0.0 {
+            ui.set_media_wave_phase(wave.phase);
+        }
+    }
+
+    /// Reads the loudness only while the wave needs it.
+    fn listen(&self, on: bool) {
+        if !on && let Some(ui) = self.ui.upgrade() && !ui.get_media_open() {
+            // Nothing is left to sink.
+            self.media.wave.set(Wave::default());
+            ui.set_media_wave(0.0);
+        }
+        if self.media.listening.replace(on) != on
+            && let Some(speakers) = self.media.speakers.borrow().as_ref()
+        {
+            speakers.listen(on);
+        }
+    }
+
+    fn show_timeline(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         if let Some(now) = self.media.playing.borrow().as_ref() {
             set_timeline(&ui, now.timeline.as_ref(), now.playing);
@@ -253,6 +360,35 @@ impl App {
         if let Some(players) = self.media.players.borrow().as_ref() {
             players.seek(position);
         }
+    }
+
+    /// Scrolling on the song: up is louder.
+    pub(crate) fn scroll_volume(&self, distance: f32) {
+        if self.tour_running() {
+            return;
+        }
+        let (steps, rest) = notches(self.media.scrolled.get(), distance);
+        self.media.scrolled.set(rest);
+        if steps != 0
+            && let Some(speakers) = self.media.speakers.borrow().as_ref()
+        {
+            speakers.turn(steps);
+        }
+    }
+
+    /// Shows the new volume for a moment, in place of the artist.
+    pub(crate) fn show_volume(&self, volume: Volume) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        ui.set_volume(i32::from(volume.percent));
+        ui.set_volume_muted(volume.muted);
+        ui.set_volume_shown(true);
+        self.media.volume_timer.start(slint::TimerMode::SingleShot, VOLUME_SHOWN, || {
+            with_app(|app| {
+                if let Some(ui) = app.ui.upgrade() {
+                    ui.set_volume_shown(false);
+                }
+            });
+        });
     }
 
     pub(crate) fn switch_shuffle(&self) {
@@ -344,6 +480,17 @@ impl App {
         logfile::log(if on { "cover glow on" } else { "cover glow off" });
     }
 
+    /// The setting: whether the timeline waves with the music.
+    pub(crate) fn toggle_wave(&self) {
+        let on = !self.config.borrow().living_timeline;
+        self.config.borrow_mut().living_timeline = on;
+        self.config_writer.save(self.config.borrow().clone());
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_wave_on(on);
+        }
+        logfile::log(if on { "living timeline on" } else { "living timeline off" });
+    }
+
     pub(crate) fn show_media_setting(&self, ui: &SearchPanel) {
         let (name, detail) = text::media_setting(self.config.borrow().media);
         ui.set_media_setting(name.into());
@@ -362,6 +509,46 @@ mod tests {
             [r, g, b, 255]
         });
         IconPixels { width: 28, height: 28, rgba: rgba.collect() }
+    }
+
+    #[test]
+    fn the_wave_meets_both_ends_and_lies_flat_in_silence() {
+        let points = |path: &str| -> Vec<f32> { path.split(' ').filter_map(|part| part.parse().ok()).collect() };
+        let wave = points(&wave_path(182.4, 1.0, 1.0));
+        assert_eq!(wave[..2], [2.0, 12.0]);
+        assert_eq!(wave[wave.len() - 2..], [182.4, 12.0]);
+        let heights: Vec<f32> = wave.iter().skip(1).step_by(2).copied().collect();
+        assert!(heights.iter().all(|y| (6.5..=17.5).contains(y)), "stays in its box");
+        assert!(heights.iter().any(|y| *y < 8.0));
+        assert!(points(&wave_path(182.4, 0.0, 1.0)).iter().skip(1).step_by(2).all(|y| *y == 12.0));
+        assert_eq!(wave_path(0.5, 1.0, 1.0), "");
+    }
+
+    #[test]
+    fn the_wave_sinks_until_it_is_flat() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut wave = Wave::default().follow(1.0, at(0));
+        assert_eq!(wave.level, 0.0, "starts flat");
+        for step in 1..=10 {
+            wave = wave.follow(1.0, at(step * 33));
+        }
+        assert!(wave.level > 0.95);
+        wave = wave.follow(0.0, at(363));
+        assert!(wave.level > 0.85, "sinks slowly");
+        for step in 12..=100 {
+            wave = wave.follow(0.0, at(step * 33));
+        }
+        assert_eq!(wave.level, 0.0);
+    }
+
+    #[test]
+    fn scrolling_adds_up_to_whole_notches() {
+        assert_eq!(notches(0.0, 60.0), (1, 0.0));
+        assert_eq!(notches(0.0, -180.0), (-3, 0.0));
+        assert_eq!(notches(0.0, 25.0), (0, 25.0));
+        assert_eq!(notches(50.0, 25.0), (1, 15.0));
+        assert_eq!(notches(50.0, -25.0), (0, -25.0), "turned back");
     }
 
     #[test]

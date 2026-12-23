@@ -56,6 +56,8 @@ pub struct Config {
     pub media: Media,
     /// The cover of the song lights up the panel in its colours.
     pub cover_glow: bool,
+    /// The played part of the timeline waves with the music.
+    pub living_timeline: bool,
     /// Once a day, ask GitHub whether a newer version is out.
     pub check_updates: bool,
     /// The introduction was shown; `false` shows it on the next start.
@@ -69,6 +71,7 @@ impl Default for Config {
             home_currency: "EUR".into(),
             media: Media::System,
             cover_glow: true,
+            living_timeline: true,
             check_updates: true,
             tour_seen: false,
         }
@@ -103,6 +106,11 @@ impl Config {
                 "cover_glow" => match value {
                     "true" => config.cover_glow = true,
                     "false" => config.cover_glow = false,
+                    _ => {}
+                },
+                "living_timeline" => match value {
+                    "true" => config.living_timeline = true,
+                    "false" => config.living_timeline = false,
                     _ => {}
                 },
                 "check_updates" => match value {
@@ -144,6 +152,8 @@ impl Config {
              media = \"{}\"\n\n\
              # The song's cover lights up the search bar in its colours.\n\
              cover_glow = {}\n\n\
+             # The played part of the opened song's timeline waves with the music.\n\
+             living_timeline = {}\n\n\
              # Once a day, ask GitHub whether a newer version of Beeline is out (nothing is downloaded).\n\
              check_updates = {}\n\n\
              # The introduction was shown. false shows it again the next time Beeline opens.\n\
@@ -152,6 +162,7 @@ impl Config {
             self.home_currency,
             self.media.key(),
             self.cover_glow,
+            self.living_timeline,
             self.check_updates,
             self.tour_seen
         )
@@ -200,6 +211,7 @@ mod tests {
             home_currency: "CZK".into(),
             media: Media::Spotify,
             cover_glow: false,
+            living_timeline: false,
             check_updates: false,
             tour_seen: true,
         };

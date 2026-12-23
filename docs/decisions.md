@@ -395,8 +395,14 @@ Windows. It is GPL-3.0, so only the approach was looked at; no code was taken.
   it, because players often send the title before its cover. Each is scaled twice, for the closed and the opened row, and
   the corners are rounded in the picture.
 - **The timeline** is read with everything else, but players only say now and then where they are. In between, the position is
-  worked out from the time since, twice a second and only while the panel is open. A drag sends one jump, when it is let go;
+  worked out from the time since, 20 times a second and only while the panel is open. The renderer draws whole pixels, so the
+  end of the line is a partly transparent pixel and the handle a gradient: both can stand between two pixels and glide. A drag sends one jump, when it is let go;
   the panel shows it at once and takes it back if the player refuses.
+- **The volume** goes through Core Audio (`IAudioEndpointVolume` of the default device), not through made-up presses of the
+  volume keys. Windows doesn't show its own volume popup for that, so the song's row shows the level.
+- **The living timeline** needs only `IAudioMeterInformation`, the peak level Windows keeps for its own volume mixer, 30 times a
+  second while the opened song plays. Bars for low and high tones would have meant capturing the sound itself
+  (WASAPI loopback). The level includes the sounds of other apps.
 - **The cover glow** is an elliptical gradient of the panel itself, so its corners follow the panel while it resizes. Its two
   colors come from the cover: pixels grouped by hue, colorful ones counting more, dark ones lifted so they show. This is the
   one place where the interface takes on a color, and it is the song's, not an accent of Beeline.

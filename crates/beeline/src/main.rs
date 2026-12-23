@@ -46,8 +46,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use beeline_calc::NumberFormat;
 use beeline_platform::{
     ComApartment, LaunchError, Listener, MediaKey, MediaPlayers, Motion, PanelGeometry, PanelHost, PowerAction,
-    SingleInstance, SystemPreferences, TimeZones, Trigger, ms_since_trigger, number_separators, open_app, open_settings, show_running_instance,
-    system_preferences, twelve_hour_clock,
+    SingleInstance, Speakers, SystemPreferences, TimeZones, Trigger, ms_since_trigger, number_separators, open_app,
+    open_settings, show_running_instance, system_preferences, twelve_hour_clock,
 };
 use beeline_search::History;
 use slint::{ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
@@ -157,6 +157,7 @@ fn run() -> Result<(), slint::PlatformError> {
     ui.set_winkey_on(config.windows_key);
     ui.set_updates_on(config.check_updates);
     ui.set_glow_on(config.cover_glow);
+    ui.set_wave_on(config.living_timeline);
 
     let app = Rc::new(App {
         ui: ui.as_weak(),
@@ -204,7 +205,8 @@ fn run() -> Result<(), slint::PlatformError> {
     ui.on_media_shuffle(|| with_app(|app| app.switch_shuffle()));
     ui.on_media_repeat(|| with_app(|app| app.step_repeat()));
     ui.on_media_seek(|part| with_app(|app| app.seek_media(part)));
-    ui.on_media_tick(|| with_app(|app| app.show_timeline()));
+    ui.on_media_scroll(|distance| with_app(|app| app.scroll_volume(distance)));
+    ui.on_media_tick(|| with_app(|app| app.tick_media()));
     ui.on_media_clock(|part| with_app_or(SharedString::new(), |app| app.media_clock(part)));
     ui.on_step_media(|delta| with_app(|app| app.step_media(delta)));
     ui.on_tour_next(|| with_app(|app| app.tour_next()));
@@ -217,6 +219,8 @@ fn run() -> Result<(), slint::PlatformError> {
     ui.on_toggle_autostart(|| with_app(|app| app.toggle_autostart()));
     ui.on_step_currency(|delta| with_app(|app| app.step_currency(delta)));
     ui.on_toggle_glow(|| with_app(|app| app.toggle_glow()));
+    ui.on_toggle_wave(|| with_app(|app| app.toggle_wave()));
+    ui.on_media_wave_path(|width, level, phase| media::wave_path(width, level, phase).into());
     ui.on_toggle_updates(|| with_app(|app| app.toggle_updates()));
     ui.on_open_release_page(|| with_app(|app| app.open_release_page()));
     ui.on_calc_edited(|text: SharedString| with_app(|app| app.calc_evaluate(&text)));
@@ -355,6 +359,7 @@ impl App {
         *self.updates.borrow_mut() = updates;
 
         *self.media.players.borrow_mut() = MediaPlayers::start(|playing| on_ui(move |app| app.media_changed(playing)));
+        *self.media.speakers.borrow_mut() = Speakers::start(|volume| on_ui(move |app| app.show_volume(volume)));
 
         self.check_autostart();
 
@@ -455,6 +460,7 @@ impl App {
         ui.set_notice_detail(SharedString::new());
         ui.set_settings_open(false);
         ui.set_media_open(false);
+        ui.set_volume_shown(false);
         ui.set_notice_offline(false);
         self.reset_calculator(&ui);
         self.results.borrow_mut().clear();

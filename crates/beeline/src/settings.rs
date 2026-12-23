@@ -1,5 +1,5 @@
 //! The settings view: Windows key, Start with Windows, home currency, media controls,
-//! cover glow, update check.
+//! cover glow, living timeline, update check.
 
 use std::rc::Rc;
 use std::time::Duration;
