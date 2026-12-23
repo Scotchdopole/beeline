@@ -5,6 +5,18 @@ Tap the Windows key, type, press Enter. Beeline also calculates (`25 * (8 + 2)`)
 
 **[Download Beeline](https://scotchdopole.github.io/beeline/)** for Windows 11. Free and open source.
 
+<p align="center">
+  <img src="docs/screenshots/song.png" width="720" alt="The Beeline search bar with a running timer and the current song: cover, title, buttons and timeline">
+</p>
+<p align="center">
+  <img src="docs/screenshots/apps.png" width="49%" alt="Typing calc finds Calculator">
+  <img src="docs/screenshots/money.png" width="49%" alt="100 USD to EUR shows the converted amount and the rate">
+  <img src="docs/screenshots/zone.png" width="49%" alt="3pm London to Tokyo shows the time in Tokyo">
+  <img src="docs/screenshots/timer.png" width="49%" alt="timer 10m offers a timer for 10 minutes">
+  <img src="docs/screenshots/calculator.png" width="49%" alt="The calculator with keypad and history">
+  <img src="docs/screenshots/settings.png" width="49%" alt="Beeline settings">
+</p>
+
 ## Install
 
 1. Download `Beeline-Setup-<version>.exe` from the [latest release](https://github.com/Scotchdopole/beeline/releases/latest).
