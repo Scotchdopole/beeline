@@ -31,7 +31,7 @@ its Start menu shortcuts, its registry entries, and its settings, history and sa
 | `play`, `pause`, `next`, `previous` | The buttons of the current media player. With nothing typed, the song shows under the search field |
 | `shut down`, `restart` | Asks first; a second Enter confirms |
 | `tutorial` | The introduction from the first launch again |
-| `Beeline settings` | Windows key on/off, Start with Windows, home currency, media controls (system-wide, Spotify only or off), update check |
+| `Beeline settings` | Windows key on/off, Start with Windows, home currency, media controls (system-wide, Spotify only or off), cover glow, update check |
 
 Esc closes the panel. The tray icon has Open, Settings, How to use Beeline, Pause Windows key and Quit.
 

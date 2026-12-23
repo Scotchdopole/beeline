@@ -67,6 +67,7 @@ Not in v1: files, folders, web search, other system commands.
 
 - A row under the empty search field shows the cover, song and artist that is playing or paused (a note if the player sends no cover; wide video pictures are cropped to their middle), with previous, pause and next (only the buttons its player offers). It goes away while something is typed, so results never move because of a song; running timers stay above it.
 - `play`, `pause`, `next` (or `skip`) and `previous` find the same buttons; Enter presses one and closes the panel. They only show while they can do something, and are not recorded in the launch history.
+- **Cover glow**: a soft light behind the song in the two main colors of its cover, strongest at the cover and gone towards the end of the search text. It goes away with the row, and a song without a cover has none. The setting "Cover glow" turns it off.
 - **Setting "Media controls"**: *System-wide* (default; the player Windows treats as the current one), *Spotify only* (the Spotify app; its web player counts as the browser) or *Off*.
 - Through Windows' own media controls: no account, no network. Read only while the panel is open. Titles and covers stay in memory, never logged, saved or sent.
 - No volume or song search.
@@ -144,11 +145,12 @@ They use the same row, Enter (copy) and Tab (Swap) as currencies, need no intern
 ## 8. Settings, startup, tray
 
 - Tray icon: Open Beeline, Settings, How to use Beeline (the introduction again), Pause Windows key (the same switch as in settings), Quit.
-- **Beeline settings** view inside the panel (tray menu, or search "Beeline settings"), styled like the calculator view: back button, three rows, footer with the version and "Made with Slint". ↑↓ (or Tab) move between rows, Space/Enter switch, ←→ change the currency, Esc goes back.
+- **Beeline settings** view inside the panel (tray menu, or search "Beeline settings"), styled like the calculator view: back button, six rows, footer with the version and "Made with Slint". ↑↓ (or Tab) move between rows, Space/Enter switch, ←→ change the currency, Esc goes back.
   - *Open with the Windows key* (on by default; Alt+Space always works).
   - *Start with Windows* (off by default).
   - *Home currency* (EUR by default).
   - *Media controls*: System-wide (default), Spotify only or Off.
+  - *Cover glow* (on by default).
 - Settings are kept in a human-readable `config.toml` in `%APPDATA%\Beeline\`.
 - **Start with Windows** (optional, off until enabled): per-user `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` entry, removed when disabled.
 - Single instance: launching Beeline again just shows the panel.

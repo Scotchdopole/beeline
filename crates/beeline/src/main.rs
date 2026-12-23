@@ -156,6 +156,7 @@ fn run() -> Result<(), slint::PlatformError> {
     ui.set_version(env!("CARGO_PKG_VERSION").into());
     ui.set_winkey_on(config.windows_key);
     ui.set_updates_on(config.check_updates);
+    ui.set_glow_on(config.cover_glow);
 
     let app = Rc::new(App {
         ui: ui.as_weak(),
@@ -209,6 +210,7 @@ fn run() -> Result<(), slint::PlatformError> {
     ui.on_toggle_winkey(|| with_app(|app| app.toggle_winkey()));
     ui.on_toggle_autostart(|| with_app(|app| app.toggle_autostart()));
     ui.on_step_currency(|delta| with_app(|app| app.step_currency(delta)));
+    ui.on_toggle_glow(|| with_app(|app| app.toggle_glow()));
     ui.on_toggle_updates(|| with_app(|app| app.toggle_updates()));
     ui.on_open_release_page(|| with_app(|app| app.open_release_page()));
     ui.on_calc_edited(|text: SharedString| with_app(|app| app.calc_evaluate(&text)));

@@ -567,7 +567,7 @@ component SettingRow inherits Rectangle {
     in property <bool> selected;
     in property <bool> motion;
     callback clicked;
-    height: 64px;
+    height: 52px;
     border-radius: Theme.radius-row;
     background: root.selected ? Theme.fill-selected : transparent;
     accessible-role: list-item;
@@ -663,6 +663,10 @@ export component SearchPanel inherits Window {
     in property <string> media-artist;
     in property <bool> media-has-cover;
     in property <image> media-cover;
+    // The cover's two main colours, for the glow behind it (a setting).
+    in property <color> glow-near;
+    in property <color> glow-far;
+    in property <bool> glow-on: true;
     in property <bool> media-playing;
     in property <bool> media-can-pause;
     in property <bool> media-can-previous;
@@ -729,6 +733,7 @@ export component SearchPanel inherits Window {
     callback toggle-autostart();
     callback step-currency(int);
     callback step-media(int);
+    callback toggle-glow();
     callback toggle-updates();
     callback open-release-page();
     callback toggle-keypad();
@@ -816,6 +821,17 @@ export component SearchPanel inherits Window {
         drop-shadow-offset-y: 18px;
         drop-shadow-color: root.solid ? Theme.shadow : transparent;
         clip: true;
+
+        // The song's cover lights up the panel: strongest behind the cover (34 px from the
+        // left, the middle of its row), gone towards the end of the search text.
+        if root.media-shown && root.media-has-cover && root.glow-on: Rectangle {
+            property <length> middle: Theme.field-height + (root.timers-left.length > 0 ? 37px : 0px) + 23px;
+            width: 100%;
+            height: 100%;
+            border-radius: Theme.radius-window;
+            background: @radial-gradient(ellipse 325px 145px at 34px self.middle,
+                root.glow-near.with-alpha(42%) 0%, root.glow-far.with-alpha(16%) 50%, root.glow-far.with-alpha(0%) 100%);
+        }
 
         VerticalLayout {
             alignment: start;
@@ -1269,11 +1285,11 @@ export component SearchPanel inherits Window {
                         return accept;
                     }
                     if (event.text == Key.DownArrow || event.text == Key.Tab) {
-                        root.settings-row = Math.mod(root.settings-row + 1, 5);
+                        root.settings-row = Math.mod(root.settings-row + 1, 6);
                         return accept;
                     }
                     if (event.text == Key.UpArrow || event.text == Key.Backtab) {
-                        root.settings-row = Math.mod(root.settings-row + 4, 5);
+                        root.settings-row = Math.mod(root.settings-row + 5, 6);
                         return accept;
                     }
                     if (event.text == Key.LeftArrow && root.settings-row == 2) {
@@ -1297,7 +1313,8 @@ export component SearchPanel inherits Window {
                         if (root.settings-row == 1) { root.toggle-autostart(); }
                         if (root.settings-row == 2) { root.step-currency(1); }
                         if (root.settings-row == 3) { root.step-media(1); }
-                        if (root.settings-row == 4) { root.toggle-updates(); }
+                        if (root.settings-row == 4) { root.toggle-glow(); }
+                        if (root.settings-row == 5) { root.toggle-updates(); }
                         return accept;
                     }
                     reject
@@ -1436,12 +1453,24 @@ export component SearchPanel inherits Window {
                             }
                         }
                         SettingRow {
-                            title: "Check for updates";
-                            detail: "Once a day, Beeline asks GitHub whether a new version is out.";
+                            title: "Cover glow";
+                            detail: "The search bar glows in the colors of the song\u{2019}s cover.";
                             selected: root.settings-row == 4;
                             motion: root.motion;
                             clicked => {
                                 root.settings-row = 4;
+                                root.toggle-glow();
+                                settings-keys.focus();
+                            }
+                            Toggle { on: root.glow-on; motion: root.motion; }
+                        }
+                        SettingRow {
+                            title: "Check for updates";
+                            detail: "Once a day, Beeline asks GitHub whether a new version is out.";
+                            selected: root.settings-row == 5;
+                            motion: root.motion;
+                            clicked => {
+                                root.settings-row = 5;
                                 root.toggle-updates();
                                 settings-keys.focus();
                             }

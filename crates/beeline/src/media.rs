@@ -2,10 +2,10 @@
 //! and "Pause", "Next track" and so on in the results. Which player counts is a
 //! setting. Titles stay in memory: they are never logged, saved or sent.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use beeline_platform::{IconPixels, MediaKey, MediaPlayers, NowPlaying};
-use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, SharedString};
+use slint::{Color, ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, SharedString};
 
 use crate::catalog::{MEDIA, Target};
 use crate::config::Media;
@@ -14,6 +14,9 @@ use crate::{App, HEIGHT_MS, ICON_SIZE, State, layout, logfile, now, text};
 
 /// Corners of a cover, as those of the icon tiles in the results, in a size of 28.
 const COVER_RADIUS: f32 = 7.0;
+/// The brightest channel of a glow colour is at least this: darker ones would not show on
+/// the dark panel.
+const GLOW_BRIGHTNESS: f32 = 150.0;
 
 #[derive(Default)]
 pub struct MediaState {
@@ -22,6 +25,8 @@ pub struct MediaState {
     playing: RefCell<Option<NowPlaying>>,
     /// The cover of `playing`, ready for Slint.
     cover: RefCell<Option<Image>>,
+    /// The two main colours of the cover, for the glow behind it.
+    colours: Cell<[Color; 2]>,
 }
 
 /// Rounds the corners in the picture itself: the renderer only clips to rectangles.
@@ -38,6 +43,40 @@ fn round_corners(picture: &mut IconPixels, radius: f32) {
             *channel = (f32::from(*channel) * covered).round() as u8;
         }
     }
+}
+
+/// The two main colours of a cover: pixels are grouped by hue, and colourful ones count more.
+fn main_colours(cover: &IconPixels) -> [Color; 2] {
+    let mut hues = [([0.0_f32; 3], 0.0_f32); 12];
+    for &[red, green, blue, _] in cover.rgba.as_chunks::<4>().0 {
+        let [r, g, b] = [red, green, blue].map(f32::from);
+        let brightest = r.max(g).max(b);
+        let spread = brightest - r.min(g).min(b);
+        let hue = if spread == 0.0 {
+            0.0
+        } else if brightest == r {
+            ((g - b) / spread).rem_euclid(6.0)
+        } else if brightest == g {
+            (b - r) / spread + 2.0
+        } else {
+            (r - g) / spread + 4.0
+        };
+        // Greys keep a little weight, so a black and white cover glows grey.
+        let weight = 0.02 + spread / 255.0 * brightest / 255.0;
+        let (sum, total) = &mut hues[(hue * 2.0) as usize % 12];
+        for (sum, channel) in sum.iter_mut().zip([r, g, b]) {
+            *sum += channel * weight;
+        }
+        *total += weight;
+    }
+    hues.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let second = if hues[1].1 > hues[0].1 * 0.15 { hues[1] } else { hues[0] };
+    [hues[0], second].map(|(sum, total)| {
+        let colour = sum.map(|channel| channel / total.max(f32::EPSILON));
+        let brightest = colour[0].max(colour[1]).max(colour[2]).max(1.0);
+        let [r, g, b] = colour.map(|channel| (channel * (GLOW_BRIGHTNESS / brightest).max(1.0)).round() as u8);
+        Color::from_rgb_u8(r, g, b)
+    })
 }
 
 fn cover_image(mut cover: IconPixels) -> Image {
@@ -64,6 +103,7 @@ impl App {
         }
         let cover = playing.as_ref().and_then(|now| now.cover.as_ref());
         if self.media.playing.borrow().as_ref().and_then(|now| now.cover.as_ref()) != cover {
+            self.media.colours.set(cover.map(main_colours).unwrap_or_default());
             *self.media.cover.borrow_mut() = cover.cloned().map(cover_image);
         }
         *self.media.playing.borrow_mut() = playing;
@@ -116,6 +156,9 @@ impl App {
         let cover = self.media.cover.borrow().clone();
         ui.set_media_has_cover(cover.is_some());
         ui.set_media_cover(cover.unwrap_or_default());
+        let [near, far] = self.media.colours.get();
+        ui.set_glow_near(near);
+        ui.set_glow_far(far);
         ui.set_media_playing(playing.playing);
         ui.set_media_can_pause(playing.can_play_pause);
         ui.set_media_can_previous(playing.can_previous);
@@ -180,9 +223,50 @@ impl App {
         logfile::log(&format!("media controls: {}", media.key()));
     }
 
+    /// The setting: whether the cover lights up the panel.
+    pub(crate) fn toggle_glow(&self) {
+        let on = !self.config.borrow().cover_glow;
+        self.config.borrow_mut().cover_glow = on;
+        self.config_writer.save(self.config.borrow().clone());
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_glow_on(on);
+        }
+        logfile::log(if on { "cover glow on" } else { "cover glow off" });
+    }
+
     pub(crate) fn show_media_setting(&self, ui: &SearchPanel) {
         let (name, detail) = text::media_setting(self.config.borrow().media);
         ui.set_media_setting(name.into());
         ui.set_media_setting_detail(detail.into());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A cover with these colours in equal parts.
+    fn cover(colours: &[[u8; 3]]) -> IconPixels {
+        let rgba = (0..28 * 28).flat_map(|index| {
+            let [r, g, b] = colours[index * colours.len() / (28 * 28)];
+            [r, g, b, 255]
+        });
+        IconPixels { width: 28, height: 28, rgba: rgba.collect() }
+    }
+
+    #[test]
+    fn the_glow_takes_the_colours_of_the_cover() {
+        let grey = [90, 90, 90];
+        let [near, far] = main_colours(&cover(&[grey, grey, [220, 30, 30], [220, 30, 30], [30, 30, 220]]));
+        assert!(near.red() > 180 && near.blue() < 80, "{near:?}");
+        assert!(far.blue() > 180 && far.red() < 80, "{far:?}");
+        // One colour: both ends of the glow have it.
+        let gold = Color::from_rgb_u8(214, 168, 88);
+        assert_eq!(main_colours(&cover(&[[214, 168, 88]])), [gold, gold]);
+        // Without colours it is grey, and a black cover still shows.
+        let grey = Color::from_rgb_u8(150, 150, 150);
+        assert_eq!(main_colours(&cover(&[[20, 20, 20]])), [grey, grey]);
+        let [black, _] = main_colours(&cover(&[[0, 0, 0]]));
+        assert_eq!((black.red(), black.green()), (black.green(), black.blue()));
     }
 }

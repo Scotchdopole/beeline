@@ -54,6 +54,8 @@ pub struct Config {
     pub home_currency: String,
     /// Which player the media controls follow.
     pub media: Media,
+    /// The cover of the song lights up the panel in its colours.
+    pub cover_glow: bool,
     /// Once a day, ask GitHub whether a newer version is out.
     pub check_updates: bool,
     /// The introduction was shown; `false` shows it on the next start.
@@ -66,6 +68,7 @@ impl Default for Config {
             windows_key: true,
             home_currency: "EUR".into(),
             media: Media::System,
+            cover_glow: true,
             check_updates: true,
             tour_seen: false,
         }
@@ -95,6 +98,11 @@ impl Config {
                 "windows_key" => match value {
                     "true" => config.windows_key = true,
                     "false" => config.windows_key = false,
+                    _ => {}
+                },
+                "cover_glow" => match value {
+                    "true" => config.cover_glow = true,
+                    "false" => config.cover_glow = false,
                     _ => {}
                 },
                 "check_updates" => match value {
@@ -134,6 +142,8 @@ impl Config {
              home_currency = \"{}\"\n\n\
              # Whose song shows under the search field: \"system\" (any app), \"spotify\" or \"off\".\n\
              media = \"{}\"\n\n\
+             # The song's cover lights up the search bar in its colours.\n\
+             cover_glow = {}\n\n\
              # Once a day, ask GitHub whether a newer version of Beeline is out (nothing is downloaded).\n\
              check_updates = {}\n\n\
              # The introduction was shown. false shows it again the next time Beeline opens.\n\
@@ -141,6 +151,7 @@ impl Config {
             self.windows_key,
             self.home_currency,
             self.media.key(),
+            self.cover_glow,
             self.check_updates,
             self.tour_seen
         )
@@ -188,6 +199,7 @@ mod tests {
             windows_key: false,
             home_currency: "CZK".into(),
             media: Media::Spotify,
+            cover_glow: false,
             check_updates: false,
             tour_seen: true,
         };

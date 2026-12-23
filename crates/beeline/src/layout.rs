@@ -32,12 +32,13 @@ pub const TOUR_CAPTION: f32 = 84.0;
 /// The tour's first step: the search field and the keys that open Beeline.
 pub const TOUR_KEYS: f32 = FIELD + DIVIDER + 120.0;
 
-// Settings view: header, five 64 px rows in the list inset, footer.
-const SETTING_ROW: f32 = 64.0;
+// Settings view: header, six rows in the list inset, footer. Low enough for a
+// 1366 × 768 screen at 125 %.
+const SETTING_ROW: f32 = 52.0;
 const SETTINGS_FOOTER: f32 = 40.0;
 
 pub const fn settings_height() -> f32 {
-    56.0 + DIVIDER + 2.0 * INSET + 5.0 * SETTING_ROW + 4.0 * GAP + DIVIDER + SETTINGS_FOOTER
+    56.0 + DIVIDER + 2.0 * INSET + 6.0 * SETTING_ROW + 5.0 * GAP + DIVIDER + SETTINGS_FOOTER
 }
 
 // Calculator view.
@@ -92,8 +93,8 @@ mod tests {
         assert_eq!(calculator_height(false), 207.0);
         assert_eq!(calculator_height(true), 423.0);
         const { assert!(calculator_height(true) <= WINDOW_MAX_HEIGHT) };
-        assert_eq!(WINDOW_MAX_HEIGHT, 442.0);
+        assert_eq!(WINDOW_MAX_HEIGHT, 436.0);
         assert_eq!(conversion_height(), 129.0);
-        assert_eq!(settings_height(), 442.0);
+        assert_eq!(settings_height(), 436.0);
     }
 }

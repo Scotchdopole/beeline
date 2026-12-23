@@ -394,4 +394,7 @@ Windows. It is GPL-3.0, so only the approach was looked at; no code was taken.
 - **Covers** are decoded and scaled by Windows (`BitmapDecoder`) on the media thread, for a new song and for three seconds after
   it, because players often send the title before its cover. The corners are rounded in the picture: Slint's software
   renderer only clips to rectangles.
+- **The cover glow** is an elliptical gradient of the panel itself, so its corners follow the panel while it resizes. Its two
+  colors come from the cover: pixels grouped by hue, colorful ones counting more, dark ones lifted so they show. This is the
+  one place where the interface takes on a color, and it is the song's, not an accent of Beeline.
 - Tried with a silent test player. The buttons were **not** tried with Spotify itself.
