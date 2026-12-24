@@ -32,7 +32,7 @@ const PKEY_PACKAGE_FAMILY_NAME: PROPERTYKEY =
     PROPERTYKEY { fmtid: GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3), pid: 17 };
 
 /// `System.Link.TargetParsingPath`: the file or address a Start menu shortcut opens.
-const PKEY_LINK_TARGET: PROPERTYKEY =
+pub(crate) const PKEY_LINK_TARGET: PROPERTYKEY =
     PROPERTYKEY { fmtid: GUID::from_u128(0xb9b4b3fc_2b51_4a42_b5d8_324146afcf25), pid: 2 };
 
 /// Help and document files installers add to the Start menu next to the app.
@@ -160,7 +160,7 @@ fn links_to_website(file: &str) -> bool {
 }
 
 /// A string property of the item, if it has one.
-fn string_property(item: &IShellItem, key: &PROPERTYKEY) -> Option<String> {
+pub(crate) fn string_property(item: &IShellItem, key: &PROPERTYKEY) -> Option<String> {
     let item: IShellItem2 = windows_core::Interface::cast(item).ok()?;
     // SAFETY: `key` points to a valid PROPERTYKEY; the result is freed by `take_string`.
     unsafe { item.GetString(key) }.ok().and_then(take_string)
@@ -205,12 +205,19 @@ fn has_verb(item: &IShellItem, verb: &str) -> bool {
 }
 
 /// The app's icon at `size`×`size` physical pixels, as the Start menu draws it.
-pub fn app_icon(_com: &ComApartment, id: &str, size: u32) -> Option<IconPixels> {
+pub fn app_icon(com: &ComApartment, id: &str, size: u32) -> Option<IconPixels> {
     let path = windows_core::HSTRING::from(format!("shell:AppsFolder\\{id}"));
+    // SAFETY: a documented shell call; COM is initialised (`com`).
+    let item: IShellItem = unsafe { SHCreateItemFromParsingName(&path, None) }.ok()?;
+    item_icon(com, &item, size)
+}
+
+/// The icon of an app or a program.
+pub(crate) fn item_icon(_com: &ComApartment, item: &IShellItem, size: u32) -> Option<IconPixels> {
+    let factory: IShellItemImageFactory = windows_core::Interface::cast(item).ok()?;
     // SAFETY: documented shell calls; COM is initialised (`_com`). The bitmap
     // returned by GetImage is ours and is deleted below.
     unsafe {
-        let factory: IShellItemImageFactory = SHCreateItemFromParsingName(&path, None).ok()?;
         let side = size.clamp(16, 256) as i32;
         let bitmap = factory.GetImage(SIZE { cx: side, cy: side }, SIIGBF_ICONONLY | SIIGBF_RESIZETOFIT).ok()?;
         let pixels = bitmap_pixels(bitmap);
@@ -279,7 +286,7 @@ fn premultiply(pixel: &mut [u8; 4]) {
 }
 
 /// Converts and frees a string the shell allocated with CoTaskMemAlloc.
-fn take_string(text: PWSTR) -> Option<String> {
+pub(crate) fn take_string(text: PWSTR) -> Option<String> {
     if text.is_null() {
         return None;
     }

@@ -34,6 +34,9 @@ pub const TOUR_CAPTION: f32 = 84.0;
 /// The tour's first step: the search field and the keys that open Beeline.
 pub const TOUR_KEYS: f32 = FIELD + DIVIDER + 120.0;
 
+/// The tour's step about the mixer: the search field and the bars.
+pub const TOUR_MIXER: f32 = FIELD + DIVIDER + 284.0;
+
 // Settings view: header, seven rows in the list inset, footer. Low enough for a
 // 1366 × 768 screen at 125 %.
 const SETTING_ROW: f32 = 44.0;
@@ -41,6 +44,35 @@ const SETTINGS_FOOTER: f32 = 40.0;
 
 pub const fn settings_height() -> f32 {
     56.0 + DIVIDER + 2.0 * INSET + 7.0 * SETTING_ROW + 6.0 * GAP + DIVIDER + SETTINGS_FOOTER
+}
+
+// Mixer view.
+const MIXER_BODY: f32 = 288.0;
+const MIXER_FOOTER: f32 = 44.0;
+
+pub const fn mixer_height() -> f32 {
+    56.0 + DIVIDER + MIXER_BODY + DIVIDER + MIXER_FOOTER
+}
+
+/// Room for the apps' bars, right of the bar of the whole PC.
+const MIXER_ROOM: f32 = 536.0;
+
+/// Width of one app's column. More than five are a little narrower: the sixth is cut off at
+/// the edge, which shows that there are more.
+pub const fn mixer_column(apps: usize) -> f32 {
+    if apps > 5 { 98.0 } else { MIXER_ROOM / 5.0 }
+}
+
+/// How far the apps' bars are moved to the left, so that the app at `position` is in full view.
+/// `None`: the whole PC, which always is.
+pub fn mixer_offset(offset: f32, position: Option<usize>, apps: usize) -> f32 {
+    let column = mixer_column(apps);
+    let furthest = (apps as f32 * column - MIXER_ROOM).max(0.0);
+    let offset = position.map_or(offset, |position| {
+        let left = position as f32 * column;
+        offset.min(left).max(left + column - MIXER_ROOM)
+    });
+    offset.clamp(0.0, furthest)
 }
 
 // Calculator view.
@@ -98,5 +130,23 @@ mod tests {
         assert_eq!(WINDOW_MAX_HEIGHT, 434.0);
         assert_eq!(conversion_height(), 129.0);
         assert_eq!(settings_height(), 434.0);
+        const { assert!(TOUR_MIXER + TOUR_CAPTION <= WINDOW_MAX_HEIGHT) };
+        assert_eq!(mixer_height(), 390.0);
+        const { assert!(mixer_height() <= WINDOW_MAX_HEIGHT) };
+    }
+
+    #[test]
+    fn the_chosen_bar_is_always_in_full_view() {
+        assert_eq!(mixer_offset(0.0, Some(4), 5), 0.0, "five fit");
+        assert_eq!(mixer_offset(0.0, Some(4), 8), 0.0);
+        assert_eq!(mixer_offset(0.0, Some(5), 8), 52.0);
+        assert_eq!(mixer_offset(0.0, Some(7), 8), 248.0, "the last one ends at the edge");
+        assert_eq!(mixer_offset(248.0, Some(6), 8), 248.0, "no movement without need");
+        assert_eq!(mixer_offset(248.0, Some(0), 8), 0.0);
+        assert_eq!(mixer_offset(248.0, Some(2), 3), 0.0, "others were closed");
+        assert_eq!(mixer_offset(248.0, None, 8), 248.0);
+        assert_eq!(mixer_offset(-30.0, None, 8), 0.0, "dragged past the first");
+        assert_eq!(mixer_offset(400.0, None, 8), 248.0, "dragged past the last");
+        assert_eq!(mixer_offset(248.0, None, 2), 0.0, "the chosen one and others were closed");
     }
 }

@@ -73,12 +73,23 @@ Not in v1: files, folders, web search, other system commands.
 - Through Windows' own media controls: no account, no network. Read only while the panel is open. Titles and covers stay in memory, never logged, saved or sent.
 - **Living timeline**: while the opened song plays, the played part of its timeline is a soft wave that rises and sinks with the loudness of the PC, compared with the last few seconds, so quiet music moves it as much as loud music. It lies flat when the song is paused, and doesn't move when animations are off in Windows. Windows gives Beeline only the loudness, one number; no sound is captured. The setting "Living timeline" turns it off.
 - **Scrolling on the song** changes the volume of the PC, 2 % per notch as the volume keys do, up to louder (which also unmutes). The new level stands in for the artist for a moment.
+- **A middle click on the song** opens the mixer.
 - No song search or like button (Windows has none for likes).
+
+### Mixer
+
+- `mixer` or `volume` in the search opens it, or a middle click anywhere on the song, closed or opened. Esc, "Back to search" or another middle click goes back to where it was opened from.
+- "System", the volume of the whole PC, comes first, then the apps that have opened sound, each with its icon, name and level. An app appears and disappears while the mixer is open. All tabs of a browser share one bar, and a program with a separate helper program can have two, as in Windows' own mixer.
+- ← → (or Tab) choose, going around at the ends; ↑ ↓ change the volume by 2 %; Enter mutes and unmutes. Changing the volume of a muted app unmutes it. Dragging or clicking a bar and scrolling over it work too.
+- From the song, the app playing it is chosen at the start; otherwise, or when that app isn't found, System.
+- The chosen bar is white. With more than five apps the row moves sideways to the chosen one, or by dragging it anywhere beside the bars, such as by the icons; System stays in view. A dragged row stays where it was left until something is chosen or changed. A click on an icon or name chooses its app.
+- 100 % of an app is the volume of the PC. Windows remembers the levels of the apps; Beeline saves nothing.
+- Without apps: "Apps appear here once they play sound." Without an output: "No speakers or headphones are connected."
 
 ### Introduction
 
 - Shown the first time Beeline opens, until it was on screen for three seconds or was skipped; `tour_seen` in Beeline's settings file remembers it. "How to use Beeline" in the tray menu, or in the search (also `tutorial`), shows it again.
-- Seven steps: the keys, search, calculator, conversions, timers and power, media, settings. The media step shows the song that is playing, or a sample when there is none. The panel types examples into its own field and shows the real results; a caption at the bottom explains them.
+- Eight steps: the keys, search, calculator, conversions, timers and power, media, mixer, settings. The mixer step shows made-up apps, two of which it turns by itself. The media step shows the song that is playing, or a sample when there is none. The panel types examples into its own field and shows the real results; a caption at the bottom explains them.
 - Enter or → goes on, ← back, Esc skips. Nothing shown in it can be opened, copied, started or shut down.
 - With Windows' animations off, examples appear at once and the key doesn't move.
 

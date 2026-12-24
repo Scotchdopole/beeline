@@ -31,6 +31,20 @@ export struct CalcEntry {
     insert: string,
 }
 
+// One bar of the mixer: the whole PC or an app.
+export struct MixerBar {
+    name: string,
+    // The whole PC: a loudspeaker in place of an app's icon.
+    speakers: bool,
+    // A sign in place of an icon, for the samples in the introduction.
+    glyph: string,
+    icon: image,
+    has-icon: bool,
+    initial: string,
+    percent: int,
+    muted: bool,
+}
+
 component KeyHint inherits Rectangle {
     in property <string> text;
     border-radius: Theme.radius-hint;
@@ -45,6 +59,24 @@ component KeyHint inherits Rectangle {
         color: Theme.text-muted;
         vertical-alignment: center;
         horizontal-alignment: center;
+    }
+}
+
+// What a key does, in the mixer's footer.
+component KeyLegend inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> key;
+    spacing: 7px;
+    Text {
+        text: root.text;
+        font-family: Theme.font-text;
+        font-size: 12px;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+    }
+    VerticalLayout {
+        alignment: center;
+        KeyHint { text: root.key; }
     }
 }
 
@@ -213,6 +245,8 @@ component TimerStrip inherits Rectangle {
 // Previous, pause or next in the media row: a pictogram of Windows' icon font.
 component MediaButton inherits Rectangle {
     callback clicked;
+    // The middle mouse button, as everywhere on the song.
+    callback mixer;
     in property <string> glyph;
     in property <string> label;
     in property <bool> enabled: true;
@@ -229,7 +263,13 @@ component MediaButton inherits Rectangle {
     accessible-checkable: root.switch;
     accessible-checked: root.on;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
-    touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.up && event.button == PointerEventButton.middle) { root.mixer(); }
+        }
+    }
     Text {
         text: root.glyph;
         font-family: Theme.font-icons;
@@ -290,6 +330,8 @@ component Song inherits Rectangle {
     in property <bool> volume-muted;
     in property <bool> volume-shown;
     callback scroll(length);
+    // The middle mouse button.
+    callback mixer();
 
     // Width of the second text beside the title.
     property <length> second-width: root.volume-shown ? max(artist-size.preferred-width, 64px) : artist-size.preferred-width;
@@ -320,6 +362,9 @@ component Song inherits Rectangle {
             root.scroll(event.delta-y);
             accept
         }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.up && event.button == PointerEventButton.middle) { root.mixer(); }
+        }
     }
 
     // The song itself: everything left of the buttons, and all of the big cover.
@@ -333,6 +378,9 @@ component Song inherits Rectangle {
         accessible-label: root.open ? "Close song details" : "Song details";
         accessible-action-default => { root.toggle(); }
         clicked => { root.toggle(); }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.up && event.button == PointerEventButton.middle) { root.mixer(); }
+        }
     }
     if root.open: TouchArea {
         x: 0;
@@ -341,6 +389,9 @@ component Song inherits Rectangle {
         height: 120px;
         mouse-cursor: pointer;
         clicked => { root.toggle(); }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.up && event.button == PointerEventButton.middle) { root.mixer(); }
+        }
     }
 
     picture := Rectangle {
@@ -431,6 +482,7 @@ component Song inherits Rectangle {
         glyph: "\u{E8B1}";
         label: "Shuffle";
         clicked => { root.shuffle(); }
+        mixer => { root.mixer(); }
         animate x, y { duration: root.move; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
         animate opacity { duration: root.motion ? 200ms : 0ms; easing: ease-out; }
     }
@@ -440,6 +492,7 @@ component Song inherits Rectangle {
         glyph: "\u{E892}";
         label: "Previous track";
         clicked => { root.previous(); }
+        mixer => { root.mixer(); }
         animate x, y { duration: root.move; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
     }
     if root.can-pause: MediaButton {
@@ -448,6 +501,7 @@ component Song inherits Rectangle {
         glyph: root.playing ? "\u{E769}" : "\u{E768}";
         label: root.playing ? "Pause" : "Play";
         clicked => { root.play-pause(); }
+        mixer => { root.mixer(); }
         animate x, y { duration: root.move; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
     }
     if root.can-next: MediaButton {
@@ -456,6 +510,7 @@ component Song inherits Rectangle {
         glyph: "\u{E893}";
         label: "Next track";
         clicked => { root.next(); }
+        mixer => { root.mixer(); }
         animate x, y { duration: root.move; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
     }
     if root.can-repeat: MediaButton {
@@ -469,6 +524,7 @@ component Song inherits Rectangle {
         glyph: root.repeat-one ? "\u{E8ED}" : "\u{E8EE}";
         label: root.repeat-one ? "Repeat this song" : "Repeat";
         clicked => { root.repeat(); }
+        mixer => { root.mixer(); }
         animate y { duration: root.move; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
         animate opacity { duration: root.motion ? 200ms : 0ms; easing: ease-out; }
     }
@@ -582,9 +638,244 @@ component Song inherits Rectangle {
                     line.dragging = false;
                 } else if (event.kind == PointerEventKind.cancel) {
                     line.dragging = false;
+                } else if (event.kind == PointerEventKind.up && event.button == PointerEventButton.middle) {
+                    root.mixer();
                 }
             }
             moved => { if (line.dragging) { line.held = self.part(); } }
+        }
+    }
+}
+
+// One bar of the mixer. The bar is dragged, scrolled on or turned with the arrow keys.
+component Fader inherits Rectangle {
+    in property <MixerBar> bar;
+    in property <bool> selected;
+    in property <bool> motion;
+    in property <duration> glide: 120ms;
+    // To so many percent.
+    callback set(int);
+    callback scroll(length);
+    // The middle mouse button leaves the mixer.
+    callback back();
+    property <length> icon-x: (self.width - Theme.icon-size) / 2;
+    height: Theme.mixer-height;
+
+    Text {
+        y: 20px;
+        height: 20px;
+        text: root.bar.muted ? "Muted" : root.bar.percent + "%";
+        font-family: Theme.font-text;
+        font-size: 15px;
+        font-weight: root.bar.muted ? 400 : 600;
+        color: root.selected ? Theme.text-primary : root.bar.muted ? Theme.text-muted : Theme.text-secondary;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+
+    track := Rectangle {
+        // Animated on its own: the bar follows the mouse at once.
+        property <float> level: root.bar.percent / 100;
+        y: 50px;
+        width: Theme.fader-width;
+        height: Theme.fader-height;
+        border-radius: Theme.radius-row;
+        background: touch.has-hover ? Theme.fill-control-hover : Theme.fill-control;
+        accessible-role: slider;
+        accessible-label: root.bar.name + (root.bar.muted ? ", muted" : "");
+        accessible-value: root.bar.percent;
+        accessible-value-minimum: 0;
+        accessible-value-maximum: 100;
+        accessible-value-step: 2;
+        accessible-action-increment => { root.set(min(100, root.bar.percent + 2)); }
+        accessible-action-decrement => { root.set(max(0, root.bar.percent - 2)); }
+        accessible-action-set-value(value) => { if (value.is-float()) { root.set(round(value.to-float())); } }
+        animate level { duration: root.motion && !touch.pressed ? root.glide : 0ms; easing: ease-out; }
+
+        // The renderer clips to rectangles only: a full bar with round corners, cut off at the level.
+        filled := Rectangle {
+            y: parent.height - self.height;
+            height: round(parent.height * track.level / 1phx) * 1phx;
+            clip: true;
+            Rectangle {
+                y: -filled.y;
+                height: track.height;
+                border-radius: Theme.radius-row;
+                background: root.bar.muted ? (root.selected ? Theme.fill-fader : Theme.fill-control)
+                    : root.selected ? Theme.fill-fader-selected : Theme.fill-fader;
+                animate background { duration: root.motion ? 160ms : 0ms; easing: ease-out; }
+            }
+        }
+
+        touch := TouchArea {
+            function percent() -> int { return round(clamp(1 - self.mouse-y / self.height, 0, 1) * 100); }
+            mouse-cursor: pointer;
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                    root.set(self.percent());
+                } else if (event.kind == PointerEventKind.up && event.button == PointerEventButton.middle) {
+                    root.back();
+                }
+            }
+            moved => { if (self.pressed) { root.set(self.percent()); } }
+            scroll-event(event) => {
+                root.scroll(event.delta-y);
+                accept
+            }
+        }
+    }
+
+    if root.bar.speakers || root.bar.glyph != "": Text {
+        x: root.icon-x;
+        y: 216px;
+        width: Theme.icon-size;
+        height: Theme.icon-size;
+        text: !root.bar.speakers ? root.bar.glyph : root.bar.muted ? "\u{E74F}" : "\u{E767}";
+        font-family: Theme.font-icons;
+        font-size: 20px;
+        color: root.bar.muted ? Theme.text-muted : Theme.text-secondary;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+    if root.bar.has-icon: Image {
+        x: root.icon-x;
+        y: 216px;
+        width: Theme.icon-size;
+        height: Theme.icon-size;
+        source: root.bar.icon;
+        opacity: root.bar.muted ? 0.45 : 1;
+    }
+    if !root.bar.speakers && !root.bar.has-icon && root.bar.glyph == "": Rectangle {
+        x: root.icon-x;
+        y: 216px;
+        width: Theme.icon-size;
+        height: Theme.icon-size;
+        border-radius: 7px;
+        background: Theme.fill-icon;
+        Text {
+            text: root.bar.initial;
+            font-family: Theme.font-text;
+            font-size: 13px;
+            font-weight: 600;
+            color: Theme.text-secondary;
+            accessible-role: none;
+        }
+    }
+
+    Text {
+        x: 4px;
+        y: 252px;
+        width: parent.width - 8px;
+        height: 18px;
+        text: root.bar.name;
+        font-family: Theme.font-text;
+        font-size: 12px;
+        color: root.selected ? Theme.text-primary : Theme.text-muted;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+}
+
+// The bars of the mixer: the whole PC on the left, then the apps.
+component Desk inherits Rectangle {
+    in property <[MixerBar]> bars;
+    in property <int> selected;
+    // Width of an app's column, and how far the row is moved to the left.
+    in property <float> column: 107.2;
+    in property <float> offset;
+    in property <bool> motion;
+    in property <duration> glide: 120ms;
+    callback pick(int);
+    callback set(int, int);
+    callback scroll(int, length);
+    // Dragging the row: the new offset, before it is limited to the row's ends.
+    callback slide(float);
+    callback back();
+    height: Theme.mixer-height;
+
+    // Everything but the bars themselves: a click chooses, dragging moves the row. It stays
+    // in place while the row moves over it.
+    space := TouchArea {
+        property <float> grabbed-at;
+        property <bool> sliding;
+        function index() -> int {
+            if (self.mouse-x < 128px) { return root.bars.length > 0 ? 0 : -1; }
+            if (self.mouse-x < 132px) { return -1; }
+            return floor(((self.mouse-x - 132px) / 1px + root.offset) / root.column) + 1;
+        }
+        mouse-cursor: self.pressed && self.sliding ? ew-resize : default;
+        clicked => { if (!self.sliding) { root.pick(self.index()); } }
+        moved => {
+            if (self.pressed && !self.sliding && self.pressed-x >= 132px && abs(self.mouse-x - self.pressed-x) > 4px
+                && (root.bars.length - 1) * root.column > 536) {
+                self.sliding = true;
+            }
+            if (self.pressed && self.sliding) {
+                root.slide(self.grabbed-at - (self.mouse-x - self.pressed-x) / 1px);
+            }
+        }
+        scroll-event(event) => {
+            root.scroll(self.index(), event.delta-y);
+            accept
+        }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                self.sliding = false;
+                self.grabbed-at = root.offset;
+            } else if (event.kind == PointerEventKind.up && event.button == PointerEventButton.middle) {
+                root.back();
+            }
+        }
+    }
+
+    if root.bars.length > 0: Fader {
+        x: 12px;
+        y: 0;
+        width: 112px;
+        bar: root.bars[0];
+        selected: root.selected == 0;
+        motion: root.motion;
+        glide: root.glide;
+        set(percent) => { root.set(0, percent); }
+        scroll(distance) => { root.scroll(0, distance); }
+        back => { root.back(); }
+    }
+    if root.bars.length > 0: Rectangle {
+        x: 128px;
+        y: 20px;
+        width: 1px;
+        height: 250px;
+        background: Theme.stroke-hairline;
+    }
+
+    // The apps: more than fit are moved into view with the choice, or by dragging.
+    Rectangle {
+        x: 132px;
+        width: 536px;
+        height: 100%;
+        clip: true;
+        Rectangle {
+            x: -root.offset * 1px;
+            width: root.bars.length * root.column * 1px;
+            height: 100%;
+            animate x { duration: root.motion && !(space.pressed && space.sliding) ? 200ms : 0ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+            for bar[index] in root.bars: Fader {
+                x: (index - 1) * root.column * 1px;
+                y: 0;
+                width: root.column * 1px;
+                // The first bar is the whole PC, on the left.
+                visible: index > 0;
+                bar: bar;
+                selected: root.selected == index;
+                motion: root.motion;
+                glide: root.glide;
+                set(percent) => { root.set(index, percent); }
+                scroll(distance) => { root.scroll(index, distance); }
+                back => { root.back(); }
+            }
         }
     }
 }
@@ -1056,10 +1347,22 @@ export component SearchPanel inherits Window {
     in property <bool> tour-open;
     // Its first step: the keys that open Beeline.
     in property <bool> tour-keys;
+    // The step about the mixer.
+    in property <bool> tour-mixer;
     in property <string> tour-title;
     in property <string> tour-detail;
     in property <string> tour-progress;
     in property <bool> tour-last;
+
+    // Mixer view: the whole PC first, then the apps.
+    in property <bool> mixer-open;
+    // The levels were read.
+    in property <bool> mixer-ready;
+    in property <[MixerBar]> mixer-bars;
+    in property <int> mixer-selected;
+    // Width of an app's column, and how far the apps are moved to the left (logical pixels).
+    in property <float> mixer-column: 107.2;
+    in property <float> mixer-offset;
 
     // Calculator view.
     // Settings view.
@@ -1105,6 +1408,17 @@ export component SearchPanel inherits Window {
     pure callback media-clock(float) -> string;
     pure callback media-wave-path(float, float, float) -> string;
     callback media-scroll(length);
+    callback open-mixer();
+    callback mixer-back();
+    // Chooses the bar on the left or right.
+    callback mixer-step(int);
+    callback mixer-select(int);
+    // Turns the chosen one, by so many steps.
+    callback mixer-turn(int);
+    callback mixer-set(int, int);
+    callback mixer-mute();
+    callback mixer-scroll(int, length);
+    callback mixer-slide(float);
     callback tour-next();
     callback tour-previous();
     callback tour-end();
@@ -1141,6 +1455,10 @@ export component SearchPanel inherits Window {
 
     public function focus-settings() {
         settings-keys.focus();
+    }
+
+    public function focus-mixer() {
+        mixer-keys.focus();
     }
 
     public function focus-calc(cursor: int) {
@@ -1235,7 +1553,7 @@ export component SearchPanel inherits Window {
 
         VerticalLayout {
             alignment: start;
-            visible: !root.calc-open && !root.settings-open;
+            visible: !root.calc-open && !root.settings-open && !root.mixer-open;
 
             HorizontalLayout {
                 height: Theme.field-height;
@@ -1419,6 +1737,7 @@ export component SearchPanel inherits Window {
                 volume-muted: root.volume-muted;
                 volume-shown: root.volume-shown;
                 scroll(distance) => { root.media-scroll(distance); }
+                mixer => { root.open-mixer(); }
             }
 
             if root.results.length > 0 || root.message != "" || root.conversion: Rectangle {
@@ -1537,6 +1856,47 @@ export component SearchPanel inherits Window {
                     vertical-alignment: center;
                     overflow: elide;
                 }
+            }
+        }
+
+        // Introduction: a mixer with made-up apps that turns two of them by itself.
+        if root.tour-open && root.tour-mixer: sample := Rectangle {
+            property <int> moment;
+            property <int> selected: 1;
+            property <[MixerBar]> bars: [
+                { name: "System", speakers: true, percent: 70 },
+                { name: "Music", glyph: "\u{E8D6}", percent: 60 },
+                { name: "Browser", glyph: "\u{E774}", percent: 45 },
+                { name: "Game", glyph: "\u{E7FC}", percent: 80 },
+                { name: "Chat", glyph: "\u{E8BD}", percent: 100 },
+                { name: "Video", glyph: "\u{E714}", percent: 55 },
+            ];
+            y: Theme.field-height;
+            height: 285px;
+            Rectangle {
+                y: 0;
+                height: 1px;
+                background: Theme.stroke-hairline;
+            }
+            Timer {
+                interval: 1300ms;
+                running: root.motion;
+                triggered => {
+                    sample.moment = mod(sample.moment + 1, 8);
+                    if (sample.moment == 1) { sample.bars[1].percent = 30; }
+                    if (sample.moment == 2 || sample.moment == 6) { sample.selected = 3; }
+                    if (sample.moment == 3) { sample.bars[3].muted = true; }
+                    if (sample.moment == 4 || sample.moment == 0) { sample.selected = 1; }
+                    if (sample.moment == 5) { sample.bars[1].percent = 60; }
+                    if (sample.moment == 7) { sample.bars[3].muted = false; }
+                }
+            }
+            Desk {
+                y: 1px;
+                bars: sample.bars;
+                selected: sample.selected;
+                motion: root.motion;
+                glide: 500ms;
             }
         }
 
@@ -1900,6 +2260,166 @@ export component SearchPanel inherits Window {
                             color: Theme.text-faint;
                             vertical-alignment: center;
                         }
+                    }
+                }
+            }
+        }
+
+        // Mixer view: replaces the search field, like the calculator.
+        Rectangle {
+            visible: root.mixer-open;
+            opacity: root.mixer-open ? 1 : 0;
+            animate opacity {
+                delay: root.mixer-open && root.motion ? 120ms : 0ms;
+                duration: root.mixer-open && root.motion ? 280ms : 0ms;
+                easing: ease-out;
+            }
+
+            TouchArea {
+                enabled: root.mixer-open;
+                pointer-event(event) => {
+                    if (event.kind == PointerEventKind.up && event.button == PointerEventButton.middle) { root.mixer-back(); }
+                }
+            }
+
+            mixer-keys := FocusScope {
+                enabled: root.mixer-open;
+                key-pressed(event) => {
+                    if (event.text == Key.Escape) {
+                        root.mixer-back();
+                        return accept;
+                    }
+                    if (event.text == Key.RightArrow || event.text == Key.Tab) {
+                        root.mixer-step(1);
+                        return accept;
+                    }
+                    if (event.text == Key.LeftArrow || event.text == Key.Backtab) {
+                        root.mixer-step(-1);
+                        return accept;
+                    }
+                    if (event.text == Key.UpArrow) {
+                        root.mixer-turn(1);
+                        return accept;
+                    }
+                    if (event.text == Key.DownArrow) {
+                        root.mixer-turn(-1);
+                        return accept;
+                    }
+                    if (event.text == Key.Return) {
+                        if (!event.repeat) { root.mixer-mute(); }
+                        return accept;
+                    }
+                    reject
+                }
+
+                VerticalLayout {
+                    alignment: start;
+
+                    HorizontalLayout {
+                        height: Theme.calc-header-height;
+                        padding-left: 12px;
+                        padding-right: Theme.text-inset;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 36px;
+                                width: mixer-back-row.preferred-width;
+                                border-radius: Theme.radius-button;
+                                background: mixer-back-touch.pressed ? Theme.fill-control-pressed : mixer-back-touch.has-hover ? Theme.fill-control-hover : transparent;
+                                accessible-role: button;
+                                accessible-label: "Back to search (Esc)";
+                                accessible-action-default => { root.mixer-back(); }
+                                mixer-back-touch := TouchArea { clicked => { root.mixer-back(); } }
+                                mixer-back-row := HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 12px;
+                                    spacing: 6px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Path {
+                                            width: 16px;
+                                            height: 16px;
+                                            viewbox-width: 24;
+                                            viewbox-height: 24;
+                                            commands: "M15 6 L9 12 L15 18";
+                                            stroke: Theme.text-secondary;
+                                            stroke-width: 2px;
+                                            stroke-line-cap: round;
+                                            stroke-line-join: round;
+                                            fill: transparent;
+                                        }
+                                    }
+                                    Text {
+                                        text: "Back to search";
+                                        font-family: Theme.font-text;
+                                        font-size: 13px;
+                                        color: Theme.text-secondary;
+                                        vertical-alignment: center;
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        KeyHint { text: "Esc"; }
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Text {
+                            text: "Mixer";
+                            font-family: Theme.font-display;
+                            font-size: 15px;
+                            font-weight: 600;
+                            color: Theme.text-secondary;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.stroke-hairline;
+                    }
+
+                    Desk {
+                        // The bars appear together, once the levels were read.
+                        opacity: root.mixer-ready ? 1 : 0;
+                        animate opacity { duration: root.mixer-ready && root.motion ? 160ms : 0ms; easing: ease-out; }
+                        bars: root.mixer-bars;
+                        selected: root.mixer-selected;
+                        column: root.mixer-column;
+                        offset: root.mixer-offset;
+                        motion: root.motion;
+                        pick(index) => { root.mixer-select(index); }
+                        set(index, percent) => { root.mixer-set(index, percent); }
+                        scroll(index, distance) => { root.mixer-scroll(index, distance); }
+                        slide(offset) => { root.mixer-slide(offset); }
+                        back => { root.mixer-back(); }
+
+                        if root.mixer-ready && root.mixer-bars.length < 2: Text {
+                            x: root.mixer-bars.length == 0 ? Theme.text-inset : 156px;
+                            width: parent.width - self.x - Theme.text-inset;
+                            height: 100%;
+                            text: root.mixer-bars.length == 0 ? "No speakers or headphones are connected." : "Apps appear here once they play sound.";
+                            font-family: Theme.font-text;
+                            font-size: 14px;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.stroke-hairline;
+                    }
+
+                    HorizontalLayout {
+                        height: Theme.mixer-footer-height;
+                        padding-left: Theme.text-inset;
+                        padding-right: Theme.text-inset;
+                        spacing: 18px;
+                        KeyLegend { text: "Volume"; key: "↑ ↓"; }
+                        KeyLegend { text: "Mute"; key: "Enter"; }
+                        Rectangle { horizontal-stretch: 1; }
+                        KeyLegend { text: "Choose"; key: "← →"; }
                     }
                 }
             }

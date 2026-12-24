@@ -187,7 +187,7 @@ impl App {
         let (left, note) = {
             let timers = self.timers.borrow();
             let listed = timers.rows.iter().any(|row| matches!(row, Row::Running(_)));
-            if listed || ui.get_settings_open() || ui.get_calc_open() || self.tour_running() {
+            if listed || ui.get_settings_open() || ui.get_calc_open() || ui.get_mixer_open() || self.tour_running() {
                 (Vec::new(), String::new())
             } else {
                 let now = Instant::now();

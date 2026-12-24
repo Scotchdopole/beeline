@@ -136,13 +136,14 @@ fn length(seconds: u64) -> String {
 }
 
 /// The introduction: title and explanation of each step.
-pub const TOUR: [(&str, &str); 7] = [
+pub const TOUR: [(&str, &str); 8] = [
     ("Tap the Windows key", "Beeline opens, wherever you are. Another tap or Esc closes it. Shortcuts like Win+E keep working."),
     ("Type a few letters, press Enter", "Opens apps and Windows settings. Ctrl+Shift+Enter opens an app as administrator."),
     ("Calculate as you type", "Enter copies the answer. Tab opens the calculator with its history."),
     ("Convert money, units and time", "Lengths, weights, data, temperatures, time zones, hex and more. Tab swaps the direction."),
     ("Set a timer, restart or shut down", "Type timer to see what is running. Restarting asks for a second Enter first."),
     ("Control your music", "The song playing in any app shows here. Or type pause, next or play."),
+    ("Set the volume of each app", "Type mixer, or middle-click the song. Drag the bars or use the arrows."),
     ("Make it yours", "Start with Windows, home currency and more. For this introduction again, type tutorial."),
 ];
 
@@ -156,6 +157,11 @@ pub const TOUR_WITHOUT_WINKEY: (&str, &str) =
 pub fn tour_progress(step: usize, steps: usize) -> String {
     format!("{step} of {steps}")
 }
+
+/// The volume of the PC and of each app, in the search.
+pub const MIXER: &str = "Mixer";
+/// Its first bar.
+pub const SYSTEM: &str = "System";
 
 /// Asks for the second Enter: title and explanation.
 pub fn power_question(action: PowerAction) -> (&'static str, &'static str) {

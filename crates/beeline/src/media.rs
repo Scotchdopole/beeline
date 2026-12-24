@@ -1,6 +1,6 @@
 //! What is playing: a row under the empty search field with its cover, previous, pause and next.
 //! A click opens it in place, with the timeline, shuffle and repeat; scrolling on it turns the
-//! volume. Also "Pause", "Next track" and so on in the results. Which player counts is a
+//! volume and the middle button opens the mixer. Also "Pause", "Next track" and so on in the results. Which player counts is a
 //! setting. Titles stay in memory: they are never logged, saved or sent.
 
 use std::cell::{Cell, RefCell};
@@ -155,7 +155,7 @@ fn cover_image(mut cover: IconPixels, radius: f32) -> Image {
 }
 
 /// Whole notches in what was scrolled so far, and what is left over. Turning back starts anew.
-fn notches(rest: f32, distance: f32) -> (i32, f32) {
+pub(crate) fn notches(rest: f32, distance: f32) -> (i32, f32) {
     let scrolled = if rest * distance < 0.0 { distance } else { rest + distance };
     let whole = (scrolled / NOTCH).trunc();
     (whole as i32, scrolled - whole * NOTCH)
@@ -224,7 +224,7 @@ impl App {
         let searching = !query.trim().is_empty()
             && ui.get_answer().is_empty()
             && ui.get_notice_title().is_empty()
-            && !(ui.get_conversion() || ui.get_calc_open() || ui.get_settings_open())
+            && !(ui.get_conversion() || ui.get_calc_open() || ui.get_settings_open() || ui.get_mixer_open())
             && self.timer_row_count() == 0
             && !self.tour_running();
         if searching {
@@ -238,6 +238,7 @@ impl App {
     pub(crate) fn show_media_strip(&self, ui: &SearchPanel) -> f32 {
         let tour = self.tour_shows_song();
         let sample = NowPlaying {
+            app: String::new(),
             title: text::TOUR_SONG.0.to_owned(),
             artist: text::TOUR_SONG.1.to_owned(),
             album: String::new(),
@@ -253,7 +254,7 @@ impl App {
         let playing = self.media.playing.borrow();
         let playing = playing.as_ref().or(tour.then_some(&sample));
         let room = ui.get_query().trim().is_empty()
-            && !(ui.get_calc_open() || ui.get_settings_open())
+            && !(ui.get_calc_open() || ui.get_settings_open() || ui.get_mixer_open())
             && (tour || !self.tour_running());
         let Some(playing) = playing.filter(|_| room) else {
             ui.set_media_shown(false);
@@ -421,6 +422,11 @@ impl App {
             MediaKey::Pause => now.playing && now.can_play_pause,
             MediaKey::Next => now.can_next,
         })
+    }
+
+    /// The player of the current song.
+    pub(crate) fn song_app(&self) -> Option<String> {
+        self.media.playing.borrow().as_ref().map(|now| now.app.clone())
     }
 
     /// Second line of the media results: the song.

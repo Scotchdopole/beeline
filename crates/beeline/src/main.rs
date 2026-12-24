@@ -28,6 +28,7 @@ mod indexer;
 mod layout;
 mod logfile;
 mod media;
+mod mixer;
 mod power;
 mod rates;
 mod settings;
@@ -58,6 +59,7 @@ use config::{Config, ConfigWriter};
 use currency::{ConversionView, CurrencyState};
 use indexer::{Indexer, Update};
 use media::MediaState;
+use mixer::MixerState;
 use power::Confirming;
 use rates::RatesService;
 use timers::Timers;
@@ -69,7 +71,7 @@ use updates::UpdateService;
 mod ui {
     slint::include_modules!();
 }
-use ui::{ResultRow, SearchPanel};
+use ui::{MixerBar, ResultRow, SearchPanel};
 
 const GEOMETRY: PanelGeometry = PanelGeometry {
     width: 680.0,
@@ -179,6 +181,7 @@ fn run() -> Result<(), slint::PlatformError> {
         timers: RefCell::new(Timers::default()),
         base_height: Cell::new(GEOMETRY.min_height),
         media: MediaState::default(),
+        mixer: MixerState::default(),
         tour: RefCell::new(Tour::default()),
         calc: RefCell::new(Calculator::default()),
         currency: RefCell::new(CurrencyState::default()),
@@ -206,9 +209,18 @@ fn run() -> Result<(), slint::PlatformError> {
     ui.on_media_repeat(|| with_app(|app| app.step_repeat()));
     ui.on_media_seek(|part| with_app(|app| app.seek_media(part)));
     ui.on_media_scroll(|distance| with_app(|app| app.scroll_volume(distance)));
+    ui.on_open_mixer(|| with_app(|app| app.open_mixer()));
+    ui.on_mixer_back(|| with_app(|app| app.mixer_back()));
+    ui.on_mixer_step(|delta| with_app(|app| app.step_mixer(delta)));
+    ui.on_mixer_select(|index| with_app(|app| app.select_channel(index)));
+    ui.on_mixer_turn(|steps| with_app(|app| app.turn_channel(steps)));
+    ui.on_mixer_set(|index, percent| with_app(|app| app.set_channel(index, percent)));
+    ui.on_mixer_mute(|| with_app(|app| app.mute_channel()));
+    ui.on_mixer_scroll(|index, distance| with_app(|app| app.scroll_channel(index, distance)));
     ui.on_media_tick(|| with_app(|app| app.tick_media()));
     ui.on_media_clock(|part| with_app_or(SharedString::new(), |app| app.media_clock(part)));
     ui.on_step_media(|delta| with_app(|app| app.step_media(delta)));
+    ui.on_mixer_slide(|offset| with_app(|app| app.slide_mixer(offset)));
     ui.on_tour_next(|| with_app(|app| app.tour_next()));
     ui.on_tour_previous(|| with_app(|app| app.tour_previous()));
     ui.on_tour_end(|| with_app(|app| app.end_tour()));
@@ -274,6 +286,7 @@ struct App {
     /// Height of what the panel shows, without the running timers and the song.
     base_height: Cell<f32>,
     media: MediaState,
+    mixer: MixerState,
     tour: RefCell<Tour>,
     calc: RefCell<Calculator>,
     currency: RefCell<CurrencyState>,
@@ -459,6 +472,7 @@ impl App {
         ui.set_notice_title(SharedString::new());
         ui.set_notice_detail(SharedString::new());
         ui.set_settings_open(false);
+        self.stop_mixer(&ui);
         ui.set_media_open(false);
         ui.set_volume_shown(false);
         ui.set_notice_offline(false);
@@ -503,6 +517,7 @@ impl App {
         let Some(ui) = self.ui.upgrade() else { return };
         self.state.set(State::Closing);
         self.watch_media(false);
+        self.release_mixer();
         ui.set_open(false);
         let motion = self.motion(CLOSE_MS, EASE_EXIT);
         if let Some(host) = self.host.borrow().as_ref() {
@@ -542,6 +557,7 @@ impl App {
             ui.set_lifted(true);
             self.stop_tour();
             ui.set_settings_open(false);
+            self.stop_mixer(&ui);
             // No text field keeps the focus while hidden: its cursor would keep blinking (2 wake-ups a second).
             ui.invoke_release_focus();
             self.reset_calculator(&ui);
@@ -585,6 +601,7 @@ impl App {
                     && let Some(ui) = self.ui.upgrade()
                     && ui.get_notice_title().is_empty()
                     && !ui.get_settings_open()
+                    && !ui.get_mixer_open()
                     && !self.tour_running()
                 {
                     self.update(&ui.get_query());
@@ -615,6 +632,8 @@ impl App {
             Target::BeelineSettings => SharedString::from("\u{E713}"),
             // A question mark.
             Target::Tour => SharedString::from("\u{E897}"),
+            // Sliders.
+            Target::Mixer => SharedString::from("\u{E9E9}"),
             Target::Power(PowerAction::ShutDown) => SharedString::from("\u{E7E8}"),
             Target::Power(PowerAction::Restart) => SharedString::from("\u{E777}"),
             Target::Media(MediaKey::Previous) => SharedString::from("\u{E892}"),
@@ -628,7 +647,7 @@ impl App {
             name: item.name.as_str().into(),
             detail: match target {
                 Target::Settings { .. } => text::SETTINGS_DETAIL.into(),
-                Target::BeelineSettings | Target::Tour => text::BEELINE_DETAIL.into(),
+                Target::BeelineSettings | Target::Tour | Target::Mixer => text::BEELINE_DETAIL.into(),
                 Target::Power(_) => text::POWER_DETAIL.into(),
                 Target::Media(_) => self.media_song(),
                 Target::App { .. } => SharedString::new(),
@@ -707,6 +726,8 @@ impl App {
     /// apps and Settings pages.
     fn update_with(&self, query: &str, duration_ms: u32, exit: bool) {
         let Some(ui) = self.ui.upgrade() else { return };
+        // The introduction shows a mixer there instead of results.
+        let query = if self.tour_shows_mixer() { "" } else { query };
         self.confirming.set(None);
         if let Some(view) = self.answer_conversion(&ui, query) {
             // A conversion replaces the calculator's answer and the results.
@@ -820,6 +841,10 @@ impl App {
             self.start_tour();
             return;
         }
+        if target == Target::Mixer {
+            self.open_mixer();
+            return;
+        }
 
         self.log(&format!("opening {name}{}", if elevated { " as administrator" } else { "" }));
         let failed = {
@@ -833,7 +858,11 @@ impl App {
                 Ok(com) => match &target {
                     Target::App { id, .. } => open_app(&com, id, elevated),
                     Target::Settings { uri, .. } => open_settings(&com, uri),
-                    Target::BeelineSettings | Target::Tour | Target::Power(_) | Target::Media(_) => Ok(()),
+                    Target::BeelineSettings
+                    | Target::Tour
+                    | Target::Mixer
+                    | Target::Power(_)
+                    | Target::Media(_) => Ok(()),
                 },
                 Err(_) => Err(LaunchError::Failed),
             };

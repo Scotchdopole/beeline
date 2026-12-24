@@ -30,6 +30,8 @@ enum Body {
     Conversion,
     /// The empty field with the song under it: the real one, or a sample.
     Song,
+    /// The bars of a sample mixer under the field.
+    Mixer,
 }
 
 struct Step {
@@ -48,6 +50,7 @@ const STEPS: [Step; text::TOUR.len()] = [
     Step { body: Body::Conversion, live: false, examples: &["10 km to mi", "100 USD to CZK", "3pm London to Tokyo", "255 to hex"] },
     Step { body: Body::Result, live: false, examples: &["timer 10m", "restart", "shut down"] },
     Step { body: Body::Song, live: false, examples: &[] },
+    Step { body: Body::Mixer, live: false, examples: &["mixer"] },
     Step { body: Body::Result, live: true, examples: &["beeline settings"] },
 ];
 
@@ -81,6 +84,7 @@ impl App {
             Body::Field => GEOMETRY.min_height,
             Body::Conversion => layout::conversion_height(),
             Body::Song => GEOMETRY.min_height + layout::MEDIA_STRIP,
+            Body::Mixer => layout::TOUR_MIXER,
         };
         Some(body + layout::TOUR_CAPTION)
     }
@@ -88,6 +92,10 @@ impl App {
     /// The step about media: the only one with a song in it.
     pub(crate) fn tour_shows_song(&self) -> bool {
         self.tour.borrow().step.is_some_and(|index| step(index).body == Body::Song)
+    }
+
+    pub(crate) fn tour_shows_mixer(&self) -> bool {
+        self.tour.borrow().step.is_some_and(|index| step(index).body == Body::Mixer)
     }
 
     /// Most results shown at once.
@@ -122,6 +130,7 @@ impl App {
         };
         ui.set_tour_open(true);
         ui.set_tour_keys(step(index).body == Body::Keys);
+        ui.set_tour_mixer(step(index).body == Body::Mixer);
         ui.set_tour_title(title.into());
         ui.set_tour_detail(detail.into());
         ui.set_tour_progress(text::tour_progress(index + 1, STEPS.len()).into());

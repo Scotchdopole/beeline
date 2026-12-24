@@ -28,6 +28,14 @@ pub struct Volume {
     pub muted: bool,
 }
 
+impl Volume {
+    /// Louder by so many steps, or quieter if negative. Louder also ends a mute.
+    #[must_use]
+    pub fn turned(self, steps: i32) -> Self {
+        Self { percent: stepped(self.percent, steps), muted: self.muted && steps <= 0 }
+    }
+}
+
 enum Job {
     Turn(i32),
     Listen(bool),
@@ -136,7 +144,7 @@ impl Scale {
 }
 
 /// The device that plays sound.
-fn speakers(_com: &ComApartment) -> windows_core::Result<IMMDevice> {
+pub(crate) fn speakers(_com: &ComApartment) -> windows_core::Result<IMMDevice> {
     // SAFETY: documented Core Audio calls; COM is initialised on this thread (`_com`).
     unsafe {
         let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
@@ -175,7 +183,7 @@ fn turn(com: &ComApartment, steps: i32) -> windows_core::Result<Volume> {
     }
 }
 
-fn percent(level: f32) -> u8 {
+pub(crate) fn percent(level: f32) -> u8 {
     (level.clamp(0.0, 1.0) * 100.0).round() as u8
 }
 
@@ -195,6 +203,9 @@ mod tests {
         assert_eq!(stepped(1, -1), 0);
         assert_eq!(stepped(50, i32::MAX), 100);
         assert_eq!(stepped(50, i32::MIN), 0);
+        let muted = Volume { percent: 40, muted: true };
+        assert_eq!(muted.turned(1), Volume { percent: 42, muted: false });
+        assert_eq!(muted.turned(-1), Volume { percent: 38, muted: true });
         assert_eq!(percent(0.456), 46);
         assert_eq!(percent(1.5), 100);
     }

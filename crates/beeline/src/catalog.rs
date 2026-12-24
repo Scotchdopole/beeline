@@ -18,6 +18,8 @@ pub enum Target {
     BeelineSettings,
     /// The introduction shown on the first launch.
     Tour,
+    /// The volume of the PC and of each app.
+    Mixer,
     /// Shuts down or restarts the PC, after a second Enter.
     Power(PowerAction),
     /// A button of the media player; only shown while it can be pressed.
@@ -33,9 +35,12 @@ impl Target {
     pub fn icon_id(&self) -> &str {
         match self {
             Self::App { id, .. } => id,
-            Self::Settings { .. } | Self::BeelineSettings | Self::Tour | Self::Power(_) | Self::Media(_) => {
-                SETTINGS_APP_ID
-            }
+            Self::Settings { .. }
+            | Self::BeelineSettings
+            | Self::Tour
+            | Self::Mixer
+            | Self::Power(_)
+            | Self::Media(_) => SETTINGS_APP_ID,
         }
     }
 }
@@ -101,6 +106,13 @@ impl Catalog {
             kind: Kind::Setting,
         });
         targets.push(Target::Tour);
+        items.push(Item {
+            id: "beeline:mixer".into(),
+            name: crate::text::MIXER.into(),
+            keywords: ["volume", "volume mixer", "app volume", "sound mixer"].iter().map(|k| (*k).to_owned()).collect(),
+            kind: Kind::Setting,
+        });
+        targets.push(Target::Mixer);
         for (id, name, keywords, action) in POWER {
             items.push(Item {
                 id: (*id).into(),
@@ -141,7 +153,7 @@ mod tests {
             can_elevate: true,
         }];
         let catalog = Catalog::new(&apps);
-        assert_eq!(catalog.index.len(), 1 + SETTINGS_PAGES.len() + 2 + POWER.len() + MEDIA.len());
+        assert_eq!(catalog.index.len(), 1 + SETTINGS_PAGES.len() + 3 + POWER.len() + MEDIA.len());
         assert_eq!(catalog.targets.len(), catalog.index.len());
         let found = catalog.index.search("term", &beeline_search::History::default(), 0, 6);
         assert_eq!(found.first().map(|&i| catalog.targets[i].can_elevate()), Some(true));
@@ -156,6 +168,11 @@ mod tests {
         for query in ["help", "tutorial", "how to"] {
             assert_eq!(first(query), Some(Target::Tour), "{query}");
         }
+        for query in ["mixer", "mix"] {
+            assert_eq!(first(query), Some(Target::Mixer), "{query}");
+        }
+        let volume = catalog.index.search("volume", &beeline_search::History::default(), 0, 6);
+        assert!(volume.iter().any(|&i| catalog.targets[i] == Target::Mixer));
         for query in ["shutdown", "shut down", "shutdown pc", "power off"] {
             assert_eq!(first(query), Some(Target::Power(PowerAction::ShutDown)), "{query}");
         }

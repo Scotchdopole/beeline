@@ -19,6 +19,8 @@ export global Theme {
     out property <color> stroke-key: #ffffff2e;        // key hint outline, white 18 %
     out property <color> fill-key: #ffffff0f;          // keypad keys and view buttons, white 6 %
     out property <color> fill-key-strong: #ffffff33;   // the = key, white 20 %
+    out property <color> fill-fader: #ffffff47;        // a bar of the mixer, white 28 %
+    out property <color> fill-fader-selected: #ffffffe6; // the chosen one, white 90 %
     out property <color> shadow: #00000073;            // black 45 %
 
     // Shape
@@ -44,6 +46,12 @@ export global Theme {
     out property <length> calc-header-height: 56px;
     out property <length> calc-history-width: 220px;
     out property <length> key-height: 46px;
+
+    // Mixer view (heights also in src/layout.rs)
+    out property <length> mixer-height: 288px;
+    out property <length> mixer-footer-height: 44px;
+    out property <length> fader-width: 52px;
+    out property <length> fader-height: 156px;
 
     // Type (Segoe UI Variable optical sizes)
     out property <string> font-display: "Segoe UI Variable Display";

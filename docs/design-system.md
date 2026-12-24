@@ -41,6 +41,7 @@ Segoe UI Variable (Windows 11 system font, nothing bundled), using its optical s
 | `fill.control` | white 8 % (hover 12 %, pressed 18 %) | buttons |
 | `fill.key` | white 6 % (hover 12 %, pressed 18 %) | keypad keys, calculator view buttons (from the approved mockup) |
 | `fill.key-strong` | white 20 % | the `=` key |
+| `fill.fader` | white 28 % (chosen 90 %, muted 8 %, chosen and muted 28 %) | level of a mixer bar |
 | `stroke.hairline` | white 8 % | dividers |
 | `stroke.edge` | white 10 % | panel border |
 | `focus.ring` | white 75 %, 2 px, 1 px offset | keyboard focus |
@@ -59,6 +60,7 @@ No accent colour. Errors are expressed with an icon and words, not colour.
 | Spacing steps | 2, 6, 8, 12, 16, 24 px |
 | Panel width | 680 px |
 | Field height / row height | 64 px / 48 px |
+| Mixer bar | 52 × 156 px, 16 px radius |
 | Text inset (field, messages) | 24 px |
 | Elevation | one level: soft window shadow |
 

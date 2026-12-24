@@ -113,6 +113,8 @@ pub struct Cover {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NowPlaying {
+    /// The player, as it calls itself to Windows.
+    pub app: String,
     pub title: String,
     pub artist: String,
     pub album: String,
@@ -210,7 +212,7 @@ enum Seen {
     Nothing,
     /// Between two songs: whatever was shown stays.
     Changing,
-    Song(NowPlaying),
+    Song(Box<NowPlaying>),
 }
 
 fn run(queue: &mpsc::Receiver<Job>, changed: impl Fn(Option<NowPlaying>)) {
@@ -268,7 +270,7 @@ fn run(queue: &mpsc::Receiver<Job>, changed: impl Fn(Option<NowPlaying>)) {
         let now = match seen {
             Seen::Nothing => None,
             Seen::Changing => last.clone(),
-            Seen::Song(song) => Some(song),
+            Seen::Song(song) => Some(*song),
         };
         if let Some(now) = &now
             && last.as_ref().is_none_or(|last| !same_song(last, &now.title, &now.artist))
@@ -335,7 +337,8 @@ fn look(session: &Session, cover_sizes: CoverSizes, known: Option<&NowPlaying>) 
         }
     });
     let rate = info.PlaybackRate().and_then(|rate| rate.Value()).ok().filter(|rate| *rate > 0.0).unwrap_or(1.0);
-    Seen::Song(NowPlaying {
+    Seen::Song(Box::new(NowPlaying {
+        app: session.SourceAppUserModelId().map(|id| id.to_string_lossy()).unwrap_or_default(),
         title,
         artist,
         album,
@@ -347,7 +350,7 @@ fn look(session: &Session, cover_sizes: CoverSizes, known: Option<&NowPlaying>) 
         shuffle,
         repeat,
         timeline: timeline(session, rate, can(Controls::IsPlaybackPositionEnabled)),
-    })
+    }))
 }
 
 fn timeline(session: &Session, rate: f64, can_seek: bool) -> Option<Timeline> {

@@ -407,3 +407,22 @@ Windows. It is GPL-3.0, so only the approach was looked at; no code was taken.
   colors come from the cover: pixels grouped by hue, colorful ones counting more, dark ones lifted so they show. This is the
   one place where the interface takes on a color, and it is the song's, not an accent of Beeline.
 - Tried with a silent test player. The buttons were **not** tried with Spotify itself.
+
+## ADR-015 — The volume mixer
+
+- **Core Audio sessions** (`IAudioSessionManager2`, `ISimpleAudioVolume`), the same levels Windows' own volume mixer shows.
+  No new dependency; one more feature of the `windows` crate, to tell packaged apps apart.
+- **One bar per app**, not per session: sessions are joined by the app's id, or by the path of its program. Joining by
+  folder would also join games with their launcher, so a separate helper program keeps its own bar.
+- **All outputs are looked at**, since Windows lets each app play on its own one. The first bar is the default output.
+- **Looking twice a second** instead of event handlers, on a thread that ends with the mixer: nothing runs while it is closed.
+  Changes are numbered, so a level read before the last change can't move a bar back under the mouse.
+- **The song's app** is found through the id its player reports to Windows. Some report an app id, others only a program name,
+  so both are compared, then the program behind the Start menu entry with that id.
+- **A mixing desk** was chosen from three mockups. The renderer clips to rectangles only, so the level is a whole rounded bar
+  cut off by a rectangle.
+- **Dragging the row** belongs to one area behind all bars, which stays in place while they move over it. A drag inside a bar
+  sets its volume, so the row is dragged beside the bars.
+- **The introduction shows a made-up mixer**, not the real one: it moves by itself, and real volumes must not.
+- Measured (release, December 2026, 7 apps): first levels 0.19–0.23 s after opening, nearly all of it for icons and names.
+- Tried with a silent test program: volume and mute changed and were put back, every other level stayed as it was.
