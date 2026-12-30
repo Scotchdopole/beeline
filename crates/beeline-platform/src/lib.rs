@@ -19,6 +19,7 @@ mod setup;
 mod sound;
 mod speakers;
 mod speed_test;
+mod start_menu;
 mod system;
 mod time_zones;
 mod watch;

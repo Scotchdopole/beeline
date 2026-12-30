@@ -10,17 +10,17 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::Graphics::Gdi::{
     CreateRectRgn, DeleteObject, GetMonitorInfoW, HGDIOBJ, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, SetWindowRgn,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{VK_LWIN, VK_RWIN};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus, VK_LWIN, VK_RWIN};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, STYLESTRUCT, SW_HIDE, SW_SHOW,
+    GWL_EXSTYLE, GWL_STYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST, STYLESTRUCT, SW_HIDE, SW_SHOW,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowLongPtrW,
     GetMessageExtraInfo, SetWindowPos, ShowWindow, WA_INACTIVE, WM_ACTIVATE, WM_KEYDOWN, WM_KEYUP, WM_NCACTIVATE, WM_STYLECHANGING,
     WM_SYSKEYDOWN, WM_SYSKEYUP, WS_BORDER, WS_CAPTION, WS_EX_APPWINDOW,
     WS_EX_TOOLWINDOW, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
 };
 
-use crate::listener::{SELF_MARKER, inject_start_mask};
+use crate::listener::{SELF_MARKER, inject_nothing, inject_start_mask};
 
 /// Sets one documented DWM window attribute; returns whether DWM accepted it.
 pub(crate) fn set_dwm_attribute<T: Copy>(hwnd: HWND, attribute: DWMWINDOWATTRIBUTE, value: T) -> bool {
@@ -120,10 +120,24 @@ pub(crate) fn set_visible(hwnd: HWND, visible: bool) {
 }
 
 /// Brings the content window to the foreground so it receives the keyboard.
-/// Windows may refuse when another app holds the foreground lock; the result says so.
+/// Windows may refuse when another app holds the foreground lock; the result says whether
+/// the window really has the keyboard, not just whether Windows accepted the request.
 pub(crate) fn activate(hwnd: HWND) -> bool {
-    // SAFETY: our own live window.
-    unsafe { SetForegroundWindow(hwnd).as_bool() }
+    // SAFETY: our own live window, on its own thread; the rest are plain queries.
+    unsafe {
+        let _ = SetForegroundWindow(hwnd);
+        if GetForegroundWindow() != hwnd {
+            inject_nothing();
+            let _ = SetForegroundWindow(hwnd);
+        }
+        if GetForegroundWindow() != hwnd {
+            return false;
+        }
+        if GetFocus() != hwnd {
+            let _ = SetFocus(Some(hwnd));
+        }
+        GetFocus() == hwnd
+    }
 }
 
 /// Subclass of the content window: keeps its styles (winit rewrites the whole style

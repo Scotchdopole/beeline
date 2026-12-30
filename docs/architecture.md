@@ -84,7 +84,7 @@ that isn't a conversion (unknown code, same currency, missing rate) goes on to t
 ## Error handling and logging
 
 - Typed errors per crate (`thiserror`-style enums written by hand unless it grows), converted to short user-facing messages at the UI boundary.
-- A small log file in `%LOCALAPPDATA%\Beeline\logs`, written on its own thread: start, listener status, rates downloads, settings changes, launch failures, crashes (file and line). No stack traces in the UI.
+- A small log file in `%LOCALAPPDATA%\Beeline\logs`, written on its own thread: start, listener status, rates downloads, settings changes, launch failures, refused keyboard focus, crashes (file and line). No stack traces in the UI.
 - No `unwrap()`/`expect()` on production paths.
 
 ## Security

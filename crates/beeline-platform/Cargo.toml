@@ -53,6 +53,7 @@ features = [
     "Win32_System_Registry",
     # Shut down and restart.
     "Win32_System_Shutdown",
+    "Win32_System_SystemInformation",
     "Win32_System_SystemServices",
     "Win32_System_Threading",
     # Time zone offsets for conversions.
@@ -60,6 +61,8 @@ features = [
     "Win32_System_Variant",
     "Win32_System_WinRT",
     "Win32_System_WinRT_Composition",
+    # Which window is in front, to notice the Start menu.
+    "Win32_UI_Accessibility",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",

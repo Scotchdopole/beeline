@@ -507,12 +507,37 @@ impl App {
         ui.invoke_focus_search(0);
         host.animate_visibility(true, self.motion(OPEN_MS, EASE_STANDARD));
         self.state.set(State::Open);
+        if !focused {
+            self.ask_for_focus(self.generation.get(), 1);
+        }
         self.watch_media(true);
         if from_key {
             self.log(&format!("panel shown, {:.1} ms after the key (keyboard focus: {focused})", ms_since_trigger()));
         } else {
             self.log(&format!("panel shown (keyboard focus: {focused})"));
         }
+    }
+
+    /// Windows refused the keyboard: letters would go to the window behind the panel (the
+    /// desktop and the taskbar answer each with an error sound). Asks again for a moment.
+    fn ask_for_focus(&self, generation: u64, attempt: u32) {
+        const EVERY_MS: u64 = 30;
+        const MOST_ATTEMPTS: u32 = 10;
+        slint::Timer::single_shot(Duration::from_millis(EVERY_MS), move || {
+            with_app(|app| {
+                if app.generation.get() != generation || app.state.get() != State::Open {
+                    return;
+                }
+                let focused = app.host.borrow().as_ref().is_some_and(PanelHost::activate);
+                if focused {
+                    logfile::log(&format!("keyboard focus only after {attempt} more tries"));
+                } else if attempt < MOST_ATTEMPTS {
+                    app.ask_for_focus(generation, attempt + 1);
+                } else {
+                    logfile::log("no keyboard focus: Windows refused it");
+                }
+            });
+        });
     }
 
     fn close(self: &Rc<Self>) {

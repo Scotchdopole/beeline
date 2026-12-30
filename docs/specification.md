@@ -14,10 +14,11 @@ A small application that works exceptionally well beats a large unfinished one.
 |---|---|
 | Primary trigger | **Lone tap of the Windows key** via a documented low-level keyboard hook (`WH_KEYBOARD_LL`). No registry or policy changes. |
 | Win+combos | Always untouched (Win+E, Win+L, Win+Shift+S, …). |
-| Start menu | Still opens by clicking the Start button, with Ctrl+Esc, and whenever the hook can't act (see limits). |
+| Start menu | Still opens by clicking the Start button, with Ctrl+Esc, and whenever Beeline can't act (see limits). |
 | Fallback shortcut | **Alt+Space**, configurable; Beeline warns if it is already registered by another app. |
 | Pause | Tray menu item to temporarily disable the Win-key takeover. |
-| Known limits | Elevated foreground windows (UIPI) bypass the hook → normal Start opens. Secure desktop (UAC, lock screen) unaffected. Some anti-cheat software dislikes hooks. |
+| Known limits | Elevated foreground windows, such as Task Manager, bypass the hook (UIPI) → the Start menu opens and Beeline takes its place right away, so Start may flash; with the mouse on the taskbar Start stays, as after a click on it. Secure desktop (UAC, lock screen) unaffected. Some anti-cheat software dislikes hooks. |
+| Keyboard focus | Checked every time the panel opens. If Windows refuses it, Beeline asks again for 0.3 s and notes it in the log. |
 | Failure | If the hook can't be installed or is removed by Windows, Beeline keeps working via the fallback shortcut and reinstalls the hook (watchdog). |
 
 ## 2. Search interface

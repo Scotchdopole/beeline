@@ -32,7 +32,8 @@ Registry/policy approaches (`NoWinKeys`, Scancode Map) are invasive and break ot
 An alternative ("pass": inject the mask key, let the physical key-up through) also worked 5/5;
 suppress-and-replay is preferred because the event order is guaranteed by a single `SendInput` batch.
 
-**Consequences / limits.** Elevated foreground windows bypass the hook (UIPI) → Start opens normally there.
+**Consequences / limits.** Elevated foreground windows bypass the hook (UIPI) → Start opens there (since 0.1.5 Beeline
+then takes its place, ADR-017).
 Windows silently removes LL hooks whose callback exceeds `LowLevelHooksTimeout`, so the callback must stay
 allocation- and I/O-free, and a watchdog reinstalls the hook. Physical-keyboard and on-screen-keyboard
 behavior still to be confirmed manually (`winkey-hook interactive 30`).
@@ -443,3 +444,24 @@ Windows. It is GPL-3.0, so only the approach was looked at; no code was taken.
 - **WinHTTP** does the transfers, as for the exchange rates: no new dependency, and Windows' proxy settings apply. Only the
   ping goes around a proxy; choosing a server needs it, so behind a proxy that blocks direct connections there is no test.
 - **The introduction shows a made-up test**: a real one would use data nobody asked for.
+
+---
+
+## ADR-017 — The Windows key over Task Manager, and letters that beep
+
+**Status:** accepted (2026-12-30)
+
+- **Windows key over an elevated window.** Windows hides those keys from Beeline on purpose. Running elevated or asking
+  for `uiAccess` (needs a certificate and an installation for all users) is out, so the key itself stays unseen.
+  Instead Beeline watches which window is in front (`SetWinEventHook`, `EVENT_SYSTEM_FOREGROUND`, nothing is loaded into
+  other programs). When the Start menu follows an elevated window within half a second, the panel opens in its place.
+  Not while Windows or Ctrl is held (Win+S, Ctrl+Esc) or the mouse is on the taskbar (a click on Start).
+  Not chosen: `RegisterHotKey` with the Windows key alone. It can be registered, but it acts on the press, before it is
+  known whether a shortcut like Win+E follows.
+- **An error sound with each letter.** The likely cause, not reproduced: Windows lets a program come to the front only
+  while the last input was its own. The hook's injected keys count as that, but a mouse movement before the panel opens
+  takes it away, more easily when the PC is busy after starting. The panel then showed without the keyboard, and the
+  letters went to the desktop or taskbar, which beep. The result was only written to the debug output. Now it is checked,
+  Beeline injects an empty mouse input and asks again, up to ten more times, and the log says when that was needed.
+- Tested: Task Manager is recognised as elevated and its window events arrive; the decision with real windows and made-up
+  events. Not tested by a program, as it would take the focus from the owner: the real key over Task Manager.

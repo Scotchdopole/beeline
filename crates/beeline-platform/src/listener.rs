@@ -14,7 +14,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, MOD_ALT, MOD_NOREPEAT,
+    INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, MOD_ALT, MOD_NOREPEAT, MOUSEINPUT,
     GetAsyncKeyState, RegisterHotKey, SendInput, UnregisterHotKey, VIRTUAL_KEY, VK_LWIN, VK_RWIN, VK_SPACE,
 };
 use windows::Win32::UI::Shell::{
@@ -35,6 +35,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows_core::{PCWSTR, w};
 
 use crate::PlatformError;
+use crate::start_menu::StartWatch;
 
 /// Why the panel should open, close or the app quit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -232,6 +233,8 @@ struct State {
     on_trigger: Box<dyn Fn(Trigger) + Send>,
     text: TrayText,
     hook: Option<HHOOK>,
+    /// For the Windows key where the hook can't see it. Only while not paused.
+    start_watch: Option<StartWatch>,
     paused: bool,
     icon: Option<HICON>,
     /// The balloon showing is the update notice (its click opens settings).
@@ -251,7 +254,8 @@ fn run(text: TrayText, paused: bool, on_trigger: Box<dyn Fn(Trigger) + Send>, al
     // SAFETY: registering a well-known shell message name.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     let hook = if paused { None } else { install_hook() };
-    let state = Box::new(State { on_trigger, text, hook, paused, icon: tray_icon(), update_notice: false, alarm, taskbar_created });
+    let start_watch = if paused { None } else { StartWatch::start(window) };
+    let state = Box::new(State { on_trigger, text, hook, start_watch, paused, icon: tray_icon(), update_notice: false, alarm, taskbar_created });
     let winkey = paused || state.hook.is_some();
     // SAFETY: the hotkey is registered for our own window and unregistered on WM_DESTROY.
     let hotkey = unsafe { RegisterHotKey(Some(window), HOTKEY_ID, MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32) }.is_ok();
@@ -336,6 +340,19 @@ pub(crate) fn inject_start_mask() {
     }
 }
 
+/// Sends a mouse movement of nothing. Windows lets a program come to the front when the last
+/// input was its own; anything the user does in between takes that away.
+pub(crate) fn inject_nothing() {
+    let nothing = INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 { mi: MOUSEINPUT { dwExtraInfo: SELF_MARKER, ..Default::default() } },
+    };
+    // SAFETY: a valid INPUT; without flags it neither moves the mouse nor presses anything.
+    unsafe {
+        SendInput(&[nothing], std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
 fn key_input(vk: u16, up: bool) -> INPUT {
     INPUT {
         r#type: INPUT_KEYBOARD,
@@ -353,7 +370,7 @@ fn key_input(vk: u16, up: bool) -> INPUT {
 
 /// Whether a Windows key is held according to Windows, which hasn't applied the event
 /// being handled in the hook yet.
-fn winkey_held() -> bool {
+pub(crate) fn winkey_held() -> bool {
     // SAFETY: plain key state queries (no allocation or I/O, fine in the hook); a
     // negative value means the key is down.
     unsafe { GetAsyncKeyState(i32::from(VK_LWIN.0)) < 0 || GetAsyncKeyState(i32::from(VK_RWIN.0)) < 0 }
@@ -434,7 +451,7 @@ unsafe extern "system" fn window_proc(window: HWND, message: u32, wparam: WPARAM
                 state.hook = install_hook();
             }
         }
-        WM_BEELINE_PAUSE => set_paused(state, wparam.0 != 0),
+        WM_BEELINE_PAUSE => set_paused(window, state, wparam.0 != 0),
         WM_BEELINE_QUIT => (state.on_trigger)(Trigger::Quit),
         WM_BEELINE_UPDATE => {
             state.update_notice = true;
@@ -507,7 +524,7 @@ fn show_menu(window: HWND, state: &mut State, at: POINT) {
         MENU_TOUR => (state.on_trigger)(Trigger::Tour),
         MENU_PAUSE => {
             let paused = !state.paused;
-            set_paused(state, paused);
+            set_paused(window, state, paused);
             (state.on_trigger)(Trigger::WinKeyPaused(paused));
         }
         MENU_QUIT => (state.on_trigger)(Trigger::Quit),
@@ -515,14 +532,20 @@ fn show_menu(window: HWND, state: &mut State, at: POINT) {
     }
 }
 
-fn set_paused(state: &mut State, paused: bool) {
+fn set_paused(window: HWND, state: &mut State, paused: bool) {
     state.paused = paused;
     if paused {
+        state.start_watch = None;
         if let Some(hook) = state.hook.take() {
             remove_hook(hook);
         }
-    } else if state.hook.is_none() {
-        state.hook = install_hook();
+    } else {
+        if state.hook.is_none() {
+            state.hook = install_hook();
+        }
+        if state.start_watch.is_none() {
+            state.start_watch = StartWatch::start(window);
+        }
     }
 }
 
