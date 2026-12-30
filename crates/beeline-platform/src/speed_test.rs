@@ -435,7 +435,7 @@ impl Meter {
 /// In megabits a second. `None`: nothing moved.
 fn speed(time: Duration, bytes: u64) -> Option<f64> {
     let seconds = time.as_secs_f64();
-    (seconds > 0.0 && bytes > 0).then(|| bytes as f64 * 8.0 / 1_000_000.0 / seconds)
+    (seconds > 0.0 && bytes > 0).then_some(bytes as f64 * 8.0 / 1_000_000.0 / seconds)
 }
 
 #[cfg(test)]
