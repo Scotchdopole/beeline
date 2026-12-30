@@ -426,3 +426,20 @@ Windows. It is GPL-3.0, so only the approach was looked at; no code was taken.
 - **The introduction shows a made-up mixer**, not the real one: it moves by itself, and real volumes must not.
 - Measured (release, December 2026, 7 apps): first levels 0.19–0.23 s after opening, nearly all of it for icons and names.
 - Tried with a silent test program: volume and mute changed and were put back, every other level stayed as it was.
+
+## ADR-016 — The speed test
+
+- **LibreSpeed's public servers**: open source, no key, and its own command-line tool offers the same list to everyone.
+- **Not Cloudflare**, which was tried first: its test servers are now a service in private beta that wants a token from a
+  server of the app's maker, and without one they refused for an hour after about eight tests (December 2026).
+- **Not M-Lab**: it keeps the IP addresses of the tests, too much for a test that starts by itself.
+- **The nearest server** is the one that accepts a connection first; it is used only if it also sends data, since some
+  servers of the list don't. The list is read as untrusted: only HTTPS on the usual port, names and paths of plain
+  characters, no redirects, and no server whose address is on this PC or in its own network.
+- **The ping** is the time a bare connection takes. Timing a request gave 25 ms where Windows' `ping` says 3 ms, because
+  the server's own work counts too.
+- **Four connections** for up to five seconds each way, and the first second doesn't count. A fast line is done after 2.5 s,
+  which halved the data: about 320 MB at 500 Mbps instead of 620 MB, with results within 3 % of each other.
+- **WinHTTP** does the transfers, as for the exchange rates: no new dependency, and Windows' proxy settings apply. Only the
+  ping goes around a proxy; choosing a server needs it, so behind a proxy that blocks direct connections there is no test.
+- **The introduction shows a made-up test**: a real one would use data nobody asked for.

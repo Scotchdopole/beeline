@@ -20,6 +20,8 @@ pub enum Target {
     Tour,
     /// The volume of the PC and of each app.
     Mixer,
+    /// The speed of the internet connection.
+    SpeedTest,
     /// Shuts down or restarts the PC, after a second Enter.
     Power(PowerAction),
     /// A button of the media player; only shown while it can be pressed.
@@ -39,6 +41,7 @@ impl Target {
             | Self::BeelineSettings
             | Self::Tour
             | Self::Mixer
+            | Self::SpeedTest
             | Self::Power(_)
             | Self::Media(_) => SETTINGS_APP_ID,
         }
@@ -113,6 +116,13 @@ impl Catalog {
             kind: Kind::Setting,
         });
         targets.push(Target::Mixer);
+        items.push(Item {
+            id: "beeline:speedtest".into(),
+            name: crate::text::SPEED_TEST.into(),
+            keywords: ["speedtest", "internet speed", "network speed"].iter().map(|k| (*k).to_owned()).collect(),
+            kind: Kind::Setting,
+        });
+        targets.push(Target::SpeedTest);
         for (id, name, keywords, action) in POWER {
             items.push(Item {
                 id: (*id).into(),
@@ -153,7 +163,7 @@ mod tests {
             can_elevate: true,
         }];
         let catalog = Catalog::new(&apps);
-        assert_eq!(catalog.index.len(), 1 + SETTINGS_PAGES.len() + 3 + POWER.len() + MEDIA.len());
+        assert_eq!(catalog.index.len(), 1 + SETTINGS_PAGES.len() + 4 + POWER.len() + MEDIA.len());
         assert_eq!(catalog.targets.len(), catalog.index.len());
         let found = catalog.index.search("term", &beeline_search::History::default(), 0, 6);
         assert_eq!(found.first().map(|&i| catalog.targets[i].can_elevate()), Some(true));
@@ -170,6 +180,9 @@ mod tests {
         }
         for query in ["mixer", "mix"] {
             assert_eq!(first(query), Some(Target::Mixer), "{query}");
+        }
+        for query in ["speedtes", "speed te"] {
+            assert_eq!(first(query), Some(Target::SpeedTest), "{query}");
         }
         let volume = catalog.index.search("volume", &beeline_search::History::default(), 0, 6);
         assert!(volume.iter().any(|&i| catalog.targets[i] == Target::Mixer));

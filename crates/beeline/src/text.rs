@@ -136,12 +136,13 @@ fn length(seconds: u64) -> String {
 }
 
 /// The introduction: title and explanation of each step.
-pub const TOUR: [(&str, &str); 8] = [
+pub const TOUR: [(&str, &str); 9] = [
     ("Tap the Windows key", "Beeline opens, wherever you are. Another tap or Esc closes it. Shortcuts like Win+E keep working."),
     ("Type a few letters, press Enter", "Opens apps and Windows settings. Ctrl+Shift+Enter opens an app as administrator."),
     ("Calculate as you type", "Enter copies the answer. Tab opens the calculator with its history."),
     ("Convert money, units and time", "Lengths, weights, data, temperatures, time zones, hex and more. Tab swaps the direction."),
     ("Set a timer, restart or shut down", "Type timer to see what is running. Restarting asks for a second Enter first."),
+    ("Test your internet", "Type speedtest and it starts by itself: ping, download and upload."),
     ("Control your music", "The song playing in any app shows here. Or type pause, next or play."),
     ("Set the volume of each app", "Type mixer, or middle-click the song. Drag the bars or use the arrows."),
     ("Make it yours", "Start with Windows, home currency and more. For this introduction again, type tutorial."),
@@ -156,6 +157,18 @@ pub const TOUR_WITHOUT_WINKEY: (&str, &str) =
 
 pub fn tour_progress(step: usize, steps: usize) -> String {
     format!("{step} of {steps}")
+}
+
+/// The speed test, in the search.
+pub const SPEED_TEST: &str = "Speed test";
+pub const SPEED_AGAIN: &str = "Enter to test again";
+pub const SPEED_UNREACHABLE: &str = "The connection failed. Check your internet.";
+pub const SPEED_BUSY: &str = "No test server answers right now. Try again later.";
+
+/// `server`: "Prague, Czech Republic (Turris)".
+pub fn speed_done(server: &str, bytes: u64) -> String {
+    let megabytes = bytes.div_ceil(1_000_000);
+    format!("Measured in {server}, using {megabytes} MB of data")
 }
 
 /// The volume of the PC and of each app, in the search.

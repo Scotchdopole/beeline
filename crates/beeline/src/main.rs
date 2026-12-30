@@ -34,6 +34,7 @@ mod rates;
 mod settings;
 mod text;
 mod timers;
+mod speed;
 mod tour;
 mod uninstall;
 mod updates;
@@ -63,6 +64,7 @@ use mixer::MixerState;
 use power::Confirming;
 use rates::RatesService;
 use timers::Timers;
+use speed::SpeedState;
 use tour::Tour;
 use updates::UpdateService;
 
@@ -182,6 +184,7 @@ fn run() -> Result<(), slint::PlatformError> {
         base_height: Cell::new(GEOMETRY.min_height),
         media: MediaState::default(),
         mixer: MixerState::default(),
+        speed: SpeedState::default(),
         tour: RefCell::new(Tour::default()),
         calc: RefCell::new(Calculator::default()),
         currency: RefCell::new(CurrencyState::default()),
@@ -287,6 +290,7 @@ struct App {
     base_height: Cell<f32>,
     media: MediaState,
     mixer: MixerState,
+    speed: SpeedState,
     tour: RefCell<Tour>,
     calc: RefCell<Calculator>,
     currency: RefCell<CurrencyState>,
@@ -485,6 +489,7 @@ impl App {
         ui.set_height_duration(0);
         ui.set_panel_height(height);
         self.reset_conversion(&ui);
+        self.reset_speed(&ui);
         self.refresh_time_zones();
         if let Some(rates) = self.rates.borrow().as_ref() {
             rates.check();
@@ -518,6 +523,7 @@ impl App {
         self.state.set(State::Closing);
         self.watch_media(false);
         self.release_mixer();
+        self.stop_speed();
         ui.set_open(false);
         let motion = self.motion(CLOSE_MS, EASE_EXIT);
         if let Some(host) = self.host.borrow().as_ref() {
@@ -563,6 +569,7 @@ impl App {
             self.reset_calculator(&ui);
             ui.set_height_duration(0);
             self.reset_conversion(&ui);
+            self.reset_speed(&ui);
             self.confirming.set(None);
             self.reset_timer_rows();
             ui.set_panel_height(GEOMETRY.min_height);
@@ -634,6 +641,8 @@ impl App {
             Target::Tour => SharedString::from("\u{E897}"),
             // Sliders.
             Target::Mixer => SharedString::from("\u{E9E9}"),
+            // A speedometer.
+            Target::SpeedTest => SharedString::from("\u{EC4A}"),
             Target::Power(PowerAction::ShutDown) => SharedString::from("\u{E7E8}"),
             Target::Power(PowerAction::Restart) => SharedString::from("\u{E777}"),
             Target::Media(MediaKey::Previous) => SharedString::from("\u{E892}"),
@@ -647,7 +656,7 @@ impl App {
             name: item.name.as_str().into(),
             detail: match target {
                 Target::Settings { .. } => text::SETTINGS_DETAIL.into(),
-                Target::BeelineSettings | Target::Tour | Target::Mixer => text::BEELINE_DETAIL.into(),
+                Target::BeelineSettings | Target::Tour | Target::Mixer | Target::SpeedTest => text::BEELINE_DETAIL.into(),
                 Target::Power(_) => text::POWER_DETAIL.into(),
                 Target::Media(_) => self.media_song(),
                 Target::App { .. } => SharedString::new(),
@@ -726,9 +735,12 @@ impl App {
     /// apps and Settings pages.
     fn update_with(&self, query: &str, duration_ms: u32, exit: bool) {
         let Some(ui) = self.ui.upgrade() else { return };
-        // The introduction shows a mixer there instead of results.
-        let query = if self.tour_shows_mixer() { "" } else { query };
+        // The introduction shows something made-up there instead of results.
+        let query = if self.tour_shows_sample() { "" } else { query };
         self.confirming.set(None);
+        if self.answer_speed(&ui, query, duration_ms, exit) {
+            return;
+        }
         if let Some(view) = self.answer_conversion(&ui, query) {
             // A conversion replaces the calculator's answer and the results.
             self.reset_timer_rows();
@@ -797,6 +809,9 @@ impl App {
             self.confirm_power(confirming);
             return;
         }
+        if self.repeat_speed() {
+            return;
+        }
         if self.activate_timer(index) {
             return;
         }
@@ -845,6 +860,12 @@ impl App {
             self.open_mixer();
             return;
         }
+        if target == Target::SpeedTest {
+            ui.set_query(speed::QUERY.into());
+            self.update(speed::QUERY);
+            ui.invoke_focus_search(i32::try_from(speed::QUERY.len()).unwrap_or(i32::MAX));
+            return;
+        }
 
         self.log(&format!("opening {name}{}", if elevated { " as administrator" } else { "" }));
         let failed = {
@@ -861,6 +882,7 @@ impl App {
                     Target::BeelineSettings
                     | Target::Tour
                     | Target::Mixer
+                    | Target::SpeedTest
                     | Target::Power(_)
                     | Target::Media(_) => Ok(()),
                 },
@@ -890,6 +912,7 @@ impl App {
         let name = self.catalog.borrow().index.items()[position].name.clone();
         self.show(false);
         let Some(ui) = self.ui.upgrade() else { return };
+        self.reset_speed(&ui);
         ui.set_query(query.into());
         *self.results.borrow_mut() = vec![position];
         let height = layout::panel_height(1, false, true);

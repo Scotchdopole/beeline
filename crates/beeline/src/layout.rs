@@ -21,6 +21,11 @@ pub const fn conversion_height() -> f32 {
     FIELD + DIVIDER + CONVERSION
 }
 
+/// Height with the speed test under the search field.
+pub const fn speed_height() -> f32 {
+    FIELD + DIVIDER + 132.0
+}
+
 /// The running timers under the search field, with their divider.
 pub const TIMER_STRIP: f32 = DIVIDER + 36.0;
 
@@ -129,6 +134,7 @@ mod tests {
         const { assert!(calculator_height(true) <= WINDOW_MAX_HEIGHT) };
         assert_eq!(WINDOW_MAX_HEIGHT, 434.0);
         assert_eq!(conversion_height(), 129.0);
+        assert_eq!(speed_height(), 197.0);
         assert_eq!(settings_height(), 434.0);
         const { assert!(TOUR_MIXER + TOUR_CAPTION <= WINDOW_MAX_HEIGHT) };
         assert_eq!(mixer_height(), 390.0);

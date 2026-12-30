@@ -86,10 +86,19 @@ Not in v1: files, folders, web search, other system commands.
 - 100 % of an app is the volume of the PC. Windows remembers the levels of the apps; Beeline saves nothing.
 - Without apps: "Apps appear here once they play sound." Without an output: "No speakers or headphones are connected."
 
+### Speed test
+
+- `speedtest` or `speed test` in the search starts it as soon as the word is complete. Earlier, "Speed test" is among the results; Enter opens it.
+- Shows the ping, the download and the upload, in the order they are measured, with a line for the progress. Speeds are in megabits a second.
+- It takes about six seconds on a fast line and up to twelve on a slow one. Underneath it then says which server was used and how much data.
+- Enter tests again once it is over. Typing something else, Esc, the settings and closing the panel stop it. Opening the settings also clears the field, so going back doesn't start another test.
+- Servers: the public ones of LibreSpeed, the nearest that works. Beeline sends nothing but the test data; the servers see the IP address, as with any website. Results aren't saved.
+- Without a connection: "The connection failed. Check your internet." Without a working server: "No test server answers right now. Try again later."
+
 ### Introduction
 
 - Shown the first time Beeline opens, until it was on screen for three seconds or was skipped; `tour_seen` in Beeline's settings file remembers it. "How to use Beeline" in the tray menu, or in the search (also `tutorial`), shows it again.
-- Eight steps: the keys, search, calculator, conversions, timers and power, media, mixer, settings. The mixer step shows made-up apps, two of which it turns by itself. The media step shows the song that is playing, or a sample when there is none. The panel types examples into its own field and shows the real results; a caption at the bottom explains them.
+- Nine steps: the keys, search, calculator, conversions, timers and power, speed test, media, mixer, settings. The speed test is a made-up example and uses no data. The mixer step shows made-up apps, two of which it turns by itself. The media step shows the song that is playing, or a sample when there is none. The panel types examples into its own field and shows the real results; a caption at the bottom explains them.
 - Enter or → goes on, ← back, Esc skips. Nothing shown in it can be opened, copied, started or shut down.
 - With Windows' animations off, examples appear at once and the key doesn't move.
 

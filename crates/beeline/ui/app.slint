@@ -880,6 +880,101 @@ component Desk inherits Rectangle {
     }
 }
 
+// One result of the speed test. The unit stands beside the name, so that nothing moves while
+// the number changes.
+component SpeedValue inherits Rectangle {
+    in property <string> name;
+    in property <string> unit;
+    in property <string> value;
+    in property <bool> measuring;
+    in property <bool> motion;
+    accessible-role: text;
+    accessible-label: root.name + " " + (root.value == "" ? "not measured" : root.value + " " + root.unit);
+    HorizontalLayout {
+        y: 16px;
+        height: 18px;
+        alignment: start;
+        spacing: 5px;
+        Text {
+            text: root.name;
+            font-family: Theme.font-text;
+            font-size: 13px;
+            color: root.measuring ? Theme.text-primary : Theme.text-muted;
+            vertical-alignment: center;
+            accessible-role: none;
+            animate color { duration: root.motion ? 160ms : 0ms; easing: ease-out; }
+        }
+        Text {
+            text: root.unit;
+            font-family: Theme.font-text;
+            font-size: 13px;
+            color: Theme.text-faint;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+    }
+    Text {
+        x: 0;
+        y: 36px;
+        height: 40px;
+        text: root.value == "" ? "–" : root.value;
+        font-family: Theme.font-display;
+        font-size: 30px;
+        font-weight: 600;
+        color: root.value == "" ? Theme.text-faint : Theme.text-primary;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+}
+
+// The speed test: three results in the order they are measured, and how far it is.
+component SpeedView inherits Rectangle {
+    in property <string> ping;
+    in property <string> download;
+    in property <string> upload;
+    // What is measured now: ping, download, upload; 3: over.
+    in property <int> phase;
+    in property <float> part;
+    // Under the line when it is over.
+    in property <string> note;
+    in property <bool> motion;
+    // Time between two reports.
+    in property <duration> step: 200ms;
+    property <length> column: (self.width - 2 * Theme.text-inset) / 3;
+    height: 132px;
+    SpeedValue { x: Theme.text-inset; y: 0; width: root.column; height: 80px; name: "Ping"; unit: "ms"; value: root.ping; measuring: root.phase == 0; motion: root.motion; }
+    SpeedValue { x: Theme.text-inset + root.column; y: 0; width: root.column; height: 80px; name: "Download"; unit: "Mbps"; value: root.download; measuring: root.phase == 1; motion: root.motion; }
+    SpeedValue { x: Theme.text-inset + 2 * root.column; y: 0; width: root.column; height: 80px; name: "Upload"; unit: "Mbps"; value: root.upload; measuring: root.phase == 2; motion: root.motion; }
+    Rectangle {
+        x: Theme.text-inset;
+        y: 88px;
+        width: root.width - 2 * Theme.text-inset;
+        height: 2px;
+        border-radius: 1px;
+        background: Theme.fill-control;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.part;
+            border-radius: 1px;
+            background: Theme.fill-fader-selected;
+            // Back at the start at once.
+            animate width { duration: root.motion && root.part > 0 ? root.step : 0ms; easing: linear; }
+        }
+    }
+    Text {
+        x: Theme.text-inset;
+        y: 100px;
+        width: root.width - 2 * Theme.text-inset;
+        height: 16px;
+        text: root.phase == 0 ? "Finding the nearest server" : root.phase == 1 ? "Measuring the download" : root.phase == 2 ? "Measuring the upload" : root.note;
+        font-family: Theme.font-text;
+        font-size: 12px;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
 // Reverses a conversion (Tab).
 component SwapButton inherits Rectangle {
     callback clicked;
@@ -1293,6 +1388,14 @@ export component SearchPanel inherits Window {
     // calculator button, or a quiet `hint` ("Can't divide by zero").
     in property <string> answer;
     in property <string> hint;
+    // Speed test under the field.
+    in property <bool> speed-open;
+    in property <string> speed-ping;
+    in property <string> speed-download;
+    in property <string> speed-upload;
+    in property <int> speed-phase;
+    in property <float> speed-part;
+    in property <string> speed-note;
     // Conversion: the row under the field, with Swap.
     in property <bool> conversion;
     in property <string> rate-line;
@@ -1347,6 +1450,8 @@ export component SearchPanel inherits Window {
     in property <bool> tour-open;
     // Its first step: the keys that open Beeline.
     in property <bool> tour-keys;
+    // The step about the speed test.
+    in property <bool> tour-speed;
     // The step about the mixer.
     in property <bool> tour-mixer;
     in property <string> tour-title;
@@ -1740,9 +1845,19 @@ export component SearchPanel inherits Window {
                 mixer => { root.open-mixer(); }
             }
 
-            if root.results.length > 0 || root.message != "" || root.conversion: Rectangle {
+            if root.results.length > 0 || root.message != "" || root.conversion || root.speed-open: Rectangle {
                 height: 1px;
                 background: Theme.stroke-hairline;
+            }
+
+            if root.speed-open: SpeedView {
+                ping: root.speed-ping;
+                download: root.speed-download;
+                upload: root.speed-upload;
+                phase: root.speed-phase;
+                part: root.speed-part;
+                note: root.speed-note;
+                motion: root.motion;
             }
 
             // Conversion: the rate, where it comes from (or the units' names), and Swap.
@@ -1856,6 +1971,37 @@ export component SearchPanel inherits Window {
                     vertical-alignment: center;
                     overflow: elide;
                 }
+            }
+        }
+
+        // Introduction: a made-up speed test, again and again. Without animations: its result.
+        if root.tour-open && root.tour-speed: speed-sample := Rectangle {
+            property <int> moment: root.motion ? -4 : 14;
+            property <[string]> downloads: ["84", "163", "218", "241", "236", "243"];
+            property <[string]> uploads: ["31", "72", "95", "104", "101", "103"];
+            y: Theme.field-height;
+            height: 133px;
+            Rectangle {
+                y: 0;
+                height: 1px;
+                background: Theme.stroke-hairline;
+            }
+            Timer {
+                interval: 350ms;
+                running: root.motion;
+                // Twelve steps of measuring, then time to read.
+                triggered => { speed-sample.moment = speed-sample.moment >= 26 ? 0 : speed-sample.moment + 1; }
+            }
+            SpeedView {
+                y: 1px;
+                ping: speed-sample.moment < 1 ? "" : "12";
+                download: speed-sample.moment < 2 ? "" : speed-sample.downloads[min(speed-sample.moment - 2, 5)];
+                upload: speed-sample.moment < 8 ? "" : speed-sample.uploads[min(speed-sample.moment - 8, 5)];
+                phase: speed-sample.moment < 1 ? 0 : speed-sample.moment < 8 ? 1 : speed-sample.moment < 14 ? 2 : 3;
+                part: clamp(speed-sample.moment / 14, 0, 1);
+                note: "An example, not your connection";
+                motion: root.motion;
+                step: 350ms;
             }
         }
 

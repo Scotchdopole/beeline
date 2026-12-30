@@ -42,6 +42,7 @@ its Start menu shortcuts, its registry entries, and its settings, history and sa
 | `timer 10m`, `timer 1h 30m`, `timer` | A timer with an alarm; `timer` alone lists the running ones, Enter cancels. Running timers also show under the search field |
 | `play`, `pause`, `next`, `previous` | The buttons of the current media player. With nothing typed, the song shows under the search field; a click on it opens the timeline, shuffle and repeat, scrolling on it changes the volume |
 | `mixer`, `volume` | The volume of the PC and of each app with sound: ← → choose, ↑ ↓ change, Enter mutes, or use the mouse; drag the icons to see more apps. A middle click on the song opens it too |
+| `speedtest` | Tests your internet connection at once: ping, download and upload. Enter tests again |
 | `shut down`, `restart` | Asks first; a second Enter confirms |
 | `tutorial` | The introduction from the first launch again |
 | `Beeline settings` | Windows key on/off, Start with Windows, home currency, media controls (system-wide, Spotify only or off), cover glow, living timeline, update check |
@@ -54,7 +55,7 @@ Esc closes the panel. The tray icon has Open, Settings, How to use Beeline, Paus
   and `%APPDATA%\Beeline\config.toml` (settings).
 - **Registry:** two per-user entries: the `Uninstall\Beeline` key that lists Beeline in Installed apps, and the `Run` value `Beeline`
   while "Start with Windows" is on.
-- **Network:** once a day, exchange rates from `api.frankfurter.dev`; once a day, if "Check for updates" is on, the latest release
+- **Network:** only when you type `speedtest`, a test with the nearest server of [LibreSpeed](https://librespeed.org), an open source project; its servers see your IP address, and a test on a fast line uses a few hundred megabytes; once a day, exchange rates from `api.frankfurter.dev`; once a day, if "Check for updates" is on, the latest release
   from GitHub. Nothing you type is ever sent anywhere.
 
 ## Building from source

@@ -84,6 +84,7 @@ impl App {
         logfile::log(&format!("{action:?} refused by Windows"));
         self.show(false);
         let Some(ui) = self.ui.upgrade() else { return };
+        self.reset_speed(&ui);
         ui.set_message(SharedString::new());
         ui.set_notice_title(text::power_failed(action).into());
         ui.set_notice_detail(text::POWER_FAILED_DETAIL.into());

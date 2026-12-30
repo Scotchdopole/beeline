@@ -17,12 +17,18 @@ impl App {
             self.show(false);
         }
         let Some(ui) = self.ui.upgrade() else { return };
+        // Going back repeats the search: an example of the introduction, or a speed test,
+        // must not start for real by that.
+        if ui.get_tour_open() || ui.get_speed_open() {
+            ui.set_query(SharedString::new());
+        }
         self.stop_tour();
         self.stop_mixer(&ui);
         if self.calc.borrow().open {
             self.reset_calculator(&ui);
         }
         self.reset_conversion(&ui);
+        self.reset_speed(&ui);
         ui.set_winkey_on(self.config.borrow().windows_key);
         ui.set_autostart_on(self.autostart.get());
         ui.set_home_currency(self.config.borrow().home_currency.as_str().into());
