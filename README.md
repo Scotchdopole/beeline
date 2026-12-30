@@ -2,6 +2,7 @@
 
 A minimalist, very fast launcher for Windows 11, inspired by macOS Spotlight.
 Tap the Windows key, type, press Enter. Beeline also calculates (`25 * (8 + 2)`) and converts currencies (`10 CZK to USD`), units (`10 km to mi`), time zones (`3pm London to Tokyo`) and number systems (`255 to hex`) inline.
+It sets timers, controls your music, has a volume slider for each app and tests your internet speed.
 
 **[Download Beeline](https://scotchdopole.github.io/beeline/)** for Windows 11. Free and open source.
 
@@ -13,6 +14,8 @@ Tap the Windows key, type, press Enter. Beeline also calculates (`25 * (8 + 2)`)
   <img src="docs/screenshots/money.png" width="49%" alt="100 USD to EUR shows the converted amount and the rate">
   <img src="docs/screenshots/zone.png" width="49%" alt="3pm London to Tokyo shows the time in Tokyo">
   <img src="docs/screenshots/timer.png" width="49%" alt="timer 10m offers a timer for 10 minutes">
+  <img src="docs/screenshots/mixer.png" width="49%" alt="The volume mixer: a bar for the system and one for each app with sound">
+  <img src="docs/screenshots/speed.png" width="49%" alt="speedtest shows the ping, the download and the upload">
   <img src="docs/screenshots/calculator.png" width="49%" alt="The calculator with keypad and history">
   <img src="docs/screenshots/settings.png" width="49%" alt="Beeline settings">
 </p>
@@ -49,14 +52,24 @@ its Start menu shortcuts, its registry entries, and its settings, history and sa
 
 Esc closes the panel. The tray icon has Open, Settings, How to use Beeline, Pause Windows key and Quit.
 
+The Start menu still opens with Ctrl+Esc or a click on the Start button. Over windows with administrator rights, such as Task Manager,
+Windows hides the Windows key from Beeline: the Start menu may flash there before Beeline takes its place.
+
 ## What it touches
 
 - **Files:** `%LOCALAPPDATA%\Programs\Beeline` (the program), `%LOCALAPPDATA%\Beeline` (app list, icons, history, exchange rates, log)
   and `%APPDATA%\Beeline\config.toml` (settings).
 - **Registry:** two per-user entries: the `Uninstall\Beeline` key that lists Beeline in Installed apps, and the `Run` value `Beeline`
   while "Start with Windows" is on.
-- **Network:** only when you type `speedtest`, a test with the nearest server of [LibreSpeed](https://librespeed.org), an open source project; its servers see your IP address, and a test on a fast line uses a few hundred megabytes; once a day, exchange rates from `api.frankfurter.dev`; once a day, if "Check for updates" is on, the latest release
-  from GitHub. Nothing you type is ever sent anywhere.
+- **Keyboard:** a keyboard hook notices the Windows key tapped alone. It doesn't record what you type.
+- **Windows in front:** Beeline watches which window is in front, only to notice the Start menu over a window with administrator rights.
+- **Network:**
+  - once a day, exchange rates from `api.frankfurter.dev`;
+  - once a day, if "Check for updates" is on, the latest release from GitHub;
+  - only when you type `speedtest`, a test with the nearest public server of [LibreSpeed](https://librespeed.org), an open source
+    project. The servers see your IP address, and a test on a fast line uses a few hundred megabytes.
+
+  Nothing you type is ever sent anywhere.
 
 ## Building from source
 
