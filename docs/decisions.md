@@ -507,6 +507,10 @@ Windows. It is GPL-3.0, so only the approach was looked at; no code was taken.
   4 px / 8 px corners on small / large covers with nothing drawn over the artwork (the selection ring sits outside the
   cover). One exception, by the owner's choice: the opened song shows "Up next" without the logo, although Spotify asks
   for it next to its content. These marks live in `crates/beeline/ui/spotify_marks.slint` and belong to Spotify.
+- **Playlists by last play.** Spotify lists playlists in the library's order, without a date. The worker puts together
+  what plays now, the last 50 songs (`recently-played`, permission `user-read-recently-played`) and its own list from
+  earlier, kept in `spotify.dat` because 50 songs are only a few hours. Connections made before this permission was
+  added get a refusal for that one request; then only the other two count until the user connects again.
 - **What was given up.**
   - One-click sign-in: setup takes three steps in Spotify's Dashboard because of Spotify's quota rules.
   - Free-tier playback control: Spotify's Web API requires Premium for playback commands.

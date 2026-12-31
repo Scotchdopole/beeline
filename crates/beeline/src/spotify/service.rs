@@ -1,8 +1,8 @@
 //! The thread that talks to Spotify: one request after another, so a slow connection never
 //! holds up the panel. Covers come on threads of their own, so that Enter doesn't wait for them.
 //!
-//! The only thing kept on disk is the key that renews the access, encrypted by Windows for
-//! this user (`spotify.dat`). Keys, songs and what was typed are never logged.
+//! What is kept on disk is the key that renews the access, encrypted by Windows for
+//! this user (`spotify.dat`), and with it the order in which playlists were played. Keys, songs and what was typed are never logged.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -14,8 +14,8 @@ use beeline_platform::{
 };
 use beeline_spotify::{
     ACCOUNTS_HOST, API_HOST, Call, Found, Picture, Playable, Playlist, Queue, TOKEN_PATH, Tokens, Trouble, Verb,
-    choose_device, devices, play, playlists, queue, read_found, read_playlists, read_queue, read_saved, read_tokens,
-    refresh_form, save, saved, search, shuffle, skip, trouble,
+    choose_device, devices, play, player, playlists, queue, read_context, read_found, read_playlists, read_queue,
+    read_recent, read_saved, read_tokens, recent, refresh_form, save, saved, search, shuffle, skip, trouble,
 };
 use serde::{Deserialize, Serialize};
 
@@ -26,6 +26,10 @@ use crate::logfile;
 /// Typing goes on: only the last text is searched.
 const TYPING: Duration = Duration::from_millis(250);
 const TIMEOUT_MS: i32 = 10_000;
+/// Playlists in the view, as many as Spotify allows to show at once.
+const SHOWN: usize = 20;
+/// Playlists whose order is remembered.
+const REMEMBERED: usize = 50;
 const MAX_ANSWER: usize = 2 * 1024 * 1024;
 const MAX_COVER: usize = 4 * 1024 * 1024;
 const COVER_THREADS: usize = 3;
@@ -129,16 +133,36 @@ impl SpotifyService {
 struct Kept {
     client_id: String,
     refresh: String,
+    /// Playlists, the last one played first.
+    #[serde(default)]
+    recent: Vec<String>,
 }
 
 fn path() -> Option<std::path::PathBuf> {
     data_dir().map(|dir| dir.join("spotify.dat"))
 }
 
-fn load(client_id: &str) -> Option<String> {
+fn load(client_id: &str) -> Option<Kept> {
     let bytes = unprotect(&std::fs::read(path()?).ok()?)?;
     let kept: Kept = serde_json::from_slice(&bytes).ok()?;
-    (kept.client_id == client_id).then_some(kept.refresh)
+    (kept.client_id == client_id).then_some(kept)
+}
+
+/// `newer` first, then what is left of `older`.
+fn merge(newer: Vec<String>, older: &[String]) -> Vec<String> {
+    let mut merged: Vec<String> = Vec::new();
+    for uri in newer.iter().chain(older) {
+        if merged.len() < REMEMBERED && !merged.contains(uri) {
+            merged.push(uri.clone());
+        }
+    }
+    merged
+}
+
+/// The last ones played first; the others stay in Spotify's order.
+fn sort(playlists: &mut Vec<Playlist>, recent: &[String]) {
+    playlists.sort_by_key(|playlist| recent.iter().position(|uri| *uri == playlist.uri).unwrap_or(usize::MAX));
+    playlists.truncate(SHOWN);
 }
 
 struct Worker {
@@ -148,6 +172,9 @@ struct Worker {
     waiting: VecDeque<Job>,
     deliver: Deliver,
     refresh: Option<String>,
+    recent: Vec<String>,
+    /// The connection is from before Beeline asked for the songs played last.
+    recent_refused: bool,
     access: Option<(String, Instant)>,
     api: Option<HttpClient>,
     /// Spotify asked for a pause until then.
@@ -162,6 +189,8 @@ impl Worker {
             waiting: VecDeque::new(),
             deliver,
             refresh: None,
+            recent: Vec::new(),
+            recent_refused: false,
             access: None,
             api: None,
             busy_until: None,
@@ -169,7 +198,10 @@ impl Worker {
     }
 
     fn run(mut self) {
-        self.refresh = load(&self.client_id);
+        if let Some(kept) = load(&self.client_id) {
+            self.refresh = Some(kept.refresh);
+            self.recent = kept.recent;
+        }
         (self.deliver)(News::Connected(self.refresh.is_some()));
         while let Some(job) = self.waiting.pop_front().or_else(|| self.inbox.recv().ok()) {
             if let Job::Search { run, text } = job {
@@ -200,12 +232,18 @@ impl Worker {
             Job::SignedIn(tokens) => {
                 self.api = None;
                 self.busy_until = None;
+                self.recent_refused = false;
                 self.keep(tokens);
                 (self.deliver)(News::Connected(self.refresh.is_some()));
             }
             Job::SignOut => self.forget(),
             Job::Playlists => {
+                self.look_at_recent();
                 let list = self.ask(&playlists()).and_then(|json| read_playlists(&json).ok_or(Trouble::Refused));
+                let list = list.map(|mut list| {
+                    sort(&mut list, &self.recent);
+                    list
+                });
                 (self.deliver)(News::Playlists(list));
             }
             Job::Queue { run } => {
@@ -230,13 +268,39 @@ impl Worker {
             Job::Play { what, shuffled } => {
                 let started = Instant::now();
                 match self.play(&what, shuffled) {
-                    Ok(()) => (self.deliver)(News::Playing),
+                    Ok(()) => {
+                        (self.deliver)(News::Playing);
+                        if let Playable::Playlist { uri } = what {
+                            self.remember(vec![uri]);
+                        }
+                    }
                     Err(trouble) => {
                         logfile::log(&format!("Spotify: play failed ({trouble:?})"));
                         (self.deliver)(News::PlayFailed { trouble, after: started.elapsed() });
                     }
                 }
             }
+        }
+    }
+
+    /// Playlists played in Spotify itself, here or on another device. Without an answer, the
+    /// order stays as it was.
+    fn look_at_recent(&mut self) {
+        let mut played: Vec<String> = self.ask(&player()).ok().and_then(|json| read_context(&json)).into_iter().collect();
+        if !self.recent_refused {
+            match self.ask(&recent()) {
+                Ok(json) => played.extend(read_recent(&json)),
+                Err(trouble) => self.recent_refused = trouble == Trouble::Refused,
+            }
+        }
+        self.remember(played);
+    }
+
+    fn remember(&mut self, played: Vec<String>) {
+        let recent = merge(played, &self.recent);
+        if recent != self.recent {
+            self.recent = recent;
+            self.store();
         }
     }
 
@@ -404,7 +468,13 @@ impl Worker {
         if self.refresh.as_ref() == Some(&refresh) {
             return;
         }
-        let kept = Kept { client_id: self.client_id.clone(), refresh };
+        self.refresh = Some(refresh);
+        self.store();
+    }
+
+    fn store(&self) {
+        let Some(refresh) = self.refresh.clone() else { return };
+        let kept = Kept { client_id: self.client_id.clone(), refresh, recent: self.recent.clone() };
         if let (Some(path), Some(bytes)) = (path(), serde_json::to_vec(&kept).ok().and_then(|json| protect(&json))) {
             // A virus scanner may hold the old file for a moment. Without the new key, the
             // connection would be gone at the next start.
@@ -418,16 +488,37 @@ impl Worker {
                 logfile::log("Spotify: the connection could not be saved");
             }
         }
-        self.refresh = Some(kept.refresh);
     }
 
     fn forget(&mut self) {
         self.refresh = None;
+        self.recent.clear();
         self.access = None;
         self.api = None;
         if let Some(path) = path() {
             let _ = std::fs::remove_file(path);
         }
         (self.deliver)(News::Connected(false));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_playlists_played_come_first() {
+        let uris = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
+        let recent = merge(uris(&["b", "a"]), &uris(&["c", "b", "d"]));
+        assert_eq!(recent, ["b", "a", "c", "d"]);
+        let playlist = |uri: &str| Playlist { uri: uri.to_owned(), name: String::new(), songs: None, cover: None };
+        let mut list: Vec<Playlist> = ["x", "a", "y", "b"].into_iter().map(playlist).collect();
+        sort(&mut list, &recent);
+        assert_eq!(list.iter().map(|playlist| playlist.uri.as_str()).collect::<Vec<_>>(), ["b", "a", "x", "y"]);
+        let mut many = vec![playlist("x"); 50];
+        many[49] = playlist("a");
+        sort(&mut many, &recent);
+        assert_eq!((many.len(), many[0].uri.as_str()), (SHOWN, "a"), "also from far down");
+        assert_eq!(merge(Vec::new(), &recent), recent);
     }
 }

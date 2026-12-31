@@ -11,7 +11,7 @@ pub const TOKEN_PATH: &str = "/api/token";
 pub const REGISTERED_REDIRECT: &str = "http://127.0.0.1:8000/callback";
 
 /// Permissions Beeline asks Spotify for during sign-in.
-const SCOPES: &str = "playlist-read-private user-read-playback-state user-read-currently-playing user-modify-playback-state user-library-read user-library-modify";
+const SCOPES: &str = "playlist-read-private user-read-playback-state user-read-currently-playing user-read-recently-played user-modify-playback-state user-library-read user-library-modify";
 
 /// Longest authorization code accepted from the local callback.
 const MAX_CODE_BYTES: usize = 2048;
@@ -349,7 +349,7 @@ mod tests {
             &response_type=code\
             &redirect_uri=http%3A%2F%2F127.0.0.1%3A54321%2Fcallback\
             &state=st_1-2\
-            &scope=playlist-read-private%20user-read-playback-state%20user-read-currently-playing%20user-modify-playback-state%20user-library-read%20user-library-modify\
+            &scope=playlist-read-private%20user-read-playback-state%20user-read-currently-playing%20user-read-recently-played%20user-modify-playback-state%20user-library-read%20user-library-modify\
             &code_challenge_method=S256\
             &code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
         );

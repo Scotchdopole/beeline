@@ -39,9 +39,19 @@ pub fn search(text: &str) -> Call {
     }
 }
 
-/// Lists the current user's playlists (up to 20).
+/// Lists the current user's playlists (up to 50).
 pub fn playlists() -> Call {
-    Call { verb: Verb::Get, path: "/v1/me/playlists?limit=20".to_owned(), body: String::new() }
+    Call { verb: Verb::Get, path: "/v1/me/playlists?limit=50".to_owned(), body: String::new() }
+}
+
+/// The last 50 songs, and which playlist each came from.
+pub fn recent() -> Call {
+    Call { verb: Verb::Get, path: "/v1/me/player/recently-played?limit=50".to_owned(), body: String::new() }
+}
+
+/// What plays now, and from which playlist.
+pub fn player() -> Call {
+    Call { verb: Verb::Get, path: "/v1/me/player".to_owned(), body: String::new() }
 }
 
 /// Fetches the currently playing item and the upcoming queue.
@@ -141,7 +151,7 @@ mod tests {
         );
         assert_eq!(
             playlists(),
-            Call { verb: Verb::Get, path: "/v1/me/playlists?limit=20".to_owned(), body: String::new() }
+            Call { verb: Verb::Get, path: "/v1/me/playlists?limit=50".to_owned(), body: String::new() }
         );
         assert_eq!(
             queue(),

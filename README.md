@@ -71,7 +71,7 @@ To disconnect later, click **Disconnect** on the Spotify row in Beeline settings
 
 ## What it touches
 
-- **Files:** `%LOCALAPPDATA%\Programs\Beeline` (the program), `%LOCALAPPDATA%\Beeline` (app list, icons, history, exchange rates, log, and `spotify.dat`, the encrypted Spotify refresh key while connected)
+- **Files:** `%LOCALAPPDATA%\Programs\Beeline` (the program), `%LOCALAPPDATA%\Beeline` (app list, icons, history, exchange rates, log, and `spotify.dat`, the encrypted Spotify refresh key and playlist order while connected)
   and `%APPDATA%\Beeline\config.toml` (settings, including `spotify_client_id` once entered). Clicking **Disconnect** in settings or uninstalling Beeline deletes `spotify.dat`.
 - **Registry:** two per-user entries: the `Uninstall\Beeline` key that lists Beeline in Installed apps, and the `Run` value `Beeline`
   while "Start with Windows" is on.
@@ -82,7 +82,7 @@ To disconnect later, click **Disconnect** on the Spotify row in Beeline settings
   - once a day, if "Check for updates" is on, the latest release from GitHub;
   - only when you type `speedtest`, a test with the nearest public server of [LibreSpeed](https://librespeed.org), an open source
     project. The servers see your IP address, and a test on a fast line uses a few hundred megabytes;
-  - only after you connect Spotify: `accounts.spotify.com` (sign-in and renewing access), `api.spotify.com` (what you type after `play `, your playlists, your queue, Liked Songs status and playback commands) and cover pictures from `scdn.co` and `spotifycdn.com`. Access can be removed at any time in Beeline settings or at [spotify.com/account/apps](https://www.spotify.com/account/apps/).
+  - only after you connect Spotify: `accounts.spotify.com` (sign-in and renewing access), `api.spotify.com` (what you type after `play `, your playlists, what you played last, your queue, Liked Songs status and playback commands) and cover pictures from `scdn.co` and `spotifycdn.com`. Access can be removed at any time in Beeline settings or at [spotify.com/account/apps](https://www.spotify.com/account/apps/).
 
   Nothing else you type is ever sent anywhere.
 

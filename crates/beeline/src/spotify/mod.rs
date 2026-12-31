@@ -13,9 +13,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use beeline_platform::{ComApartment, is_spotify, open_spotify};
+use beeline_platform::{ComApartment, NowPlaying, is_spotify, open_spotify};
 use beeline_spotify::{Found, Picture, Playable, Playlist, Queue, REGISTERED_REDIRECT, Song, Trouble, client_id};
-use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 
 use crate::catalog::Target;
 use crate::media::{cover_image, notches};
@@ -38,6 +38,8 @@ const SONG_TRIES: u32 = 4;
 const NOTE_SHOWN: Duration = Duration::from_millis(2500);
 /// A failure later than this isn't shown: the panel would open over something else.
 const FAILURE_COUNTS: Duration = Duration::from_secs(4);
+/// A jump that didn't arrive by then: what really plays is shown again.
+const JUMP_TAKES: Duration = Duration::from_secs(4);
 const DASHBOARD: &str = "https://developer.spotify.com/dashboard";
 
 /// A song or playlist among the results.
@@ -97,6 +99,14 @@ pub struct SpotifyState {
     /// The song playing as Spotify knows it, and those after it.
     queue: RefCell<Option<Queue>>,
     liked: Cell<Option<bool>>,
+    up_next: Rc<VecModel<ResultRow>>,
+    /// How many of the next songs slid away since one was clicked; the new ones aren't known yet.
+    jumped: Cell<usize>,
+    /// The title of the song clicked, until it plays. Songs skipped on the way aren't shown.
+    jump_to: RefCell<Option<String>>,
+    /// The last song that wasn't shown for that reason.
+    skipped: RefCell<Option<NowPlaying>>,
+    jump_timer: slint::Timer,
     note_timer: slint::Timer,
 
     playlists: RefCell<Vec<Playlist>>,
@@ -395,6 +405,11 @@ impl App {
         state.look.set(state.look.get() + 1);
         state.queue.borrow_mut().take();
         state.liked.set(None);
+        state.up_next.set_vec(Vec::new());
+        state.jumped.set(0);
+        state.jump_to.borrow_mut().take();
+        state.skipped.borrow_mut().take();
+        state.jump_timer.stop();
         state.playlists.borrow_mut().clear();
         state.covers.borrow_mut().clear();
     }
@@ -406,6 +421,8 @@ impl App {
         ui.set_song_spotify(false);
         ui.set_song_note(SharedString::new());
         ui.set_up_next(ModelRc::default());
+        ui.set_up_next_gone(0);
+        ui.set_song_leaving(false);
         ui.set_playlists(ModelRc::default());
     }
 
@@ -612,6 +629,8 @@ impl App {
             return;
         }
         ui.set_song_spotify(false);
+        self.spotify.jumped.set(0);
+        ui.set_up_next_gone(0);
         if ui.get_media_open() && self.state.get() == State::Open {
             self.set_height(self.base_height.get(), HEIGHT_MS, false);
         }
@@ -646,10 +665,21 @@ impl App {
         }
         state.tries.set(0);
         self.load_covers(queue.next.iter().filter_map(|song| song.cover.as_ref()), self.pixels(ICON_SIZE));
+        // Songs that slid up stay where they are; the ones after them fade in.
+        let jumped = state.jumped.replace(0);
+        let stay = state.queue.borrow().as_ref().map_or(0, |old| {
+            let left = old.next.get(jumped..).unwrap_or_default();
+            if queue.next.starts_with(left) { left.len() } else { 0 }
+        });
         *state.queue.borrow_mut() = Some(queue);
         state.liked.set(liked);
         ui.set_song_spotify(true);
+        if jumped > 0 {
+            ui.set_up_next_fresh(i32::try_from(stay).unwrap_or(0));
+            state.up_next.set_vec(Vec::new());
+        }
         self.show_up_next(&ui);
+        ui.set_up_next_gone(0);
         self.set_height(self.base_height.get(), HEIGHT_MS, false);
     }
 
@@ -670,7 +700,16 @@ impl App {
             Some(queue) => queue.next.iter().map(|song| self.spotify_row(&Entry::Song(song.clone()))).collect(),
             None => Vec::new(),
         };
-        ui.set_up_next(ModelRc::new(VecModel::from(rows)));
+        // Rows for the same songs only get their covers: new ones would fade in again.
+        let same = state.up_next.row_count() == rows.len() && state.up_next.iter().zip(&rows).all(|(old, new)| old.name == new.name);
+        if same {
+            for (index, row) in rows.into_iter().enumerate() {
+                state.up_next.set_row_data(index, row);
+            }
+        } else {
+            state.up_next.set_vec(rows);
+        }
+        ui.set_up_next(state.up_next.clone().into());
         ui.set_song_can_like(state.liked.get().is_some());
         ui.set_song_liked(state.liked.get() == Some(true));
     }
@@ -723,9 +762,58 @@ impl App {
     }
 
     /// A click on one of the next songs: skips up to it, so the list goes on from there.
+    /// The rows slide up at once, and the song that ends steps back until the new one is here.
     pub(crate) fn jump_to_song(&self, index: i32) {
-        if let Ok(index) = usize::try_from(index) {
-            self.ask_spotify(Job::Skip(index + 1));
+        let state = &self.spotify;
+        let jumped = state.jumped.get();
+        let Some(index) = usize::try_from(index).ok().filter(|index| *index >= jumped) else { return };
+        let Some(title) = state.queue.borrow().as_ref().and_then(|queue| queue.next.get(index)).map(|song| song.title.clone())
+        else {
+            return;
+        };
+        self.ask_spotify(Job::Skip(index + 1 - jumped));
+        state.jumped.set(index + 1);
+        *state.jump_to.borrow_mut() = Some(title);
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_up_next_gone(i32::try_from(index + 1).unwrap_or(0));
+            ui.set_song_leaving(true);
+        }
+        state.jump_timer.start(slint::TimerMode::SingleShot, JUMP_TAKES, || with_app(|app| app.jump_over()));
+    }
+
+    /// Whether this is only a song on the way to the one that was clicked.
+    pub(crate) fn on_the_way(&self, playing: &Option<NowPlaying>) -> bool {
+        let state = &self.spotify;
+        let Some(now) = playing else {
+            self.arrived();
+            return false;
+        };
+        let waits = state.jump_to.borrow().as_ref().is_some_and(|title| *title != now.title);
+        if waits {
+            *state.skipped.borrow_mut() = Some(now.clone());
+        } else {
+            self.arrived();
+        }
+        waits
+    }
+
+    fn arrived(&self) {
+        self.spotify.jump_to.borrow_mut().take();
+        self.spotify.skipped.borrow_mut().take();
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_song_leaving(false);
+        }
+    }
+
+    /// Time is up for a jump: if anything is still missing, asks what really plays.
+    fn jump_over(&self) {
+        let skipped = self.spotify.skipped.borrow_mut().take();
+        self.arrived();
+        if skipped.is_some() {
+            self.media_changed(skipped);
+        }
+        if self.spotify.jumped.get() > 0 && self.ui.upgrade().is_some_and(|ui| ui.get_media_open()) {
+            self.look_at_queue(true);
         }
     }
 

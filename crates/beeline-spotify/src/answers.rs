@@ -3,7 +3,7 @@
 use serde_json::Value;
 
 /// Maximum number of playlists returned by `read_playlists`.
-const MAX_PLAYLISTS: usize = 20;
+const MAX_PLAYLISTS: usize = 50;
 /// Maximum number of upcoming items returned by `read_queue`.
 const MAX_QUEUE_NEXT: usize = 3;
 /// Preferred minimum cover width in pixels.
@@ -90,13 +90,39 @@ pub fn read_found(json: &[u8]) -> Option<Found> {
     Some(Found { songs, playlists })
 }
 
-/// Reads the answer of `/v1/me/playlists` (at most 20 playlists).
+/// Reads the answer of `/v1/me/playlists` (at most 50 playlists).
 pub fn read_playlists(json: &[u8]) -> Option<Vec<Playlist>> {
     let Value::Object(root) = serde_json::from_slice(json).ok()? else {
         return None;
     };
     let items = root.get("items")?.as_array()?;
     Some(items.iter().filter_map(parse_playlist).take(MAX_PLAYLISTS).collect())
+}
+
+/// The playlist something was played from, if it was one.
+fn playlist_of(played: &Value) -> Option<String> {
+    let uri = played.get("context")?.get("uri")?.as_str()?;
+    // An older form names the owner first: "spotify:user:…:playlist:…".
+    let (_, id) = uri.rsplit_once("playlist:")?;
+    Some(format!("spotify:playlist:{id}")).filter(|uri| valid_uri(uri, "playlist"))
+}
+
+/// Reads the answer of `/v1/me/player`: the URI of the playlist that plays now.
+pub fn read_context(json: &[u8]) -> Option<String> {
+    playlist_of(&serde_json::from_slice(json).ok()?)
+}
+
+/// Reads the answer of `/v1/me/player/recently-played`: the URIs of the playlists, the last one
+/// played first.
+pub fn read_recent(json: &[u8]) -> Vec<String> {
+    let root: Value = serde_json::from_slice(json).unwrap_or_default();
+    let mut playlists = Vec::new();
+    for uri in root.get("items").and_then(Value::as_array).into_iter().flatten().filter_map(playlist_of) {
+        if !playlists.contains(&uri) {
+            playlists.push(uri);
+        }
+    }
+    playlists
 }
 
 /// Reads the answer of `/v1/me/player/queue` (`next` holds at most the first 3).
@@ -373,6 +399,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reads_which_playlists_were_played() {
+        let json = br#"{"items":[
+            {"track":{},"context":{"type":"playlist","uri":"spotify:playlist:b"}},
+            {"track":{},"context":null},
+            {"track":{},"context":{"type":"album","uri":"spotify:album:x"}},
+            {"track":{},"context":{"type":"playlist","uri":"spotify:user:me:playlist:a"}},
+            {"track":{},"context":{"type":"playlist","uri":"spotify:playlist:b"}}]}"#;
+        assert_eq!(read_recent(json), ["spotify:playlist:b", "spotify:playlist:a"]);
+        assert_eq!(read_recent(b""), Vec::<String>::new());
+        assert_eq!(read_context(br#"{"context":{"uri":"spotify:playlist:a"}}"#).as_deref(), Some("spotify:playlist:a"));
+        assert_eq!(read_context(br#"{"context":null}"#), None);
+        assert_eq!(read_context(b""), None, "nothing plays");
+    }
+
+    #[test]
     fn reads_search_skipping_nulls_local_files_and_stripping_controls() {
         let json = br#"{
             "tracks": {
@@ -488,9 +529,9 @@ mod tests {
     }
 
     #[test]
-    fn reads_playlists_capped_at_20_and_handles_nulls() {
+    fn reads_playlists_capped_at_50_and_handles_nulls() {
         let mut items = vec![Value::Null];
-        for i in 0..25 {
+        for i in 0..55 {
             items.push(serde_json::json!({
                 "uri": format!("spotify:playlist:PL{i}"),
                 "name": format!("List {i}"),
@@ -500,10 +541,10 @@ mod tests {
         let Some(list) = read_playlists(body.as_bytes()) else {
             panic!("expected playlists");
         };
-        assert_eq!(list.len(), 20);
+        assert_eq!(list.len(), 50);
         assert_eq!(list[0].uri, "spotify:playlist:PL0");
         assert_eq!(list[0].songs, None);
-        assert_eq!(list[19].uri, "spotify:playlist:PL19");
+        assert_eq!(list[49].uri, "spotify:playlist:PL49");
         assert_eq!(read_playlists(b"{}"), None);
     }
 

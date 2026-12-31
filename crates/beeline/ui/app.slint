@@ -339,6 +339,10 @@ component Song inherits Rectangle {
     in property <bool> can-like;
     in property <bool> liked;
     callback like();
+    // Another song was chosen, but doesn't play yet.
+    in property <bool> leaving;
+    property <float> presence: root.leaving ? 0.35 : 1;
+    animate presence { duration: root.motion ? 240ms : 0ms; easing: ease-out; }
     in property <bool> has-timeline;
     in property <bool> can-seek;
     // 0 to 1.
@@ -432,6 +436,7 @@ component Song inherits Rectangle {
         y: root.open ? 16px : 8px;
         width: root.open ? 88px : Theme.icon-size;
         height: self.width;
+        opacity: root.presence;
         animate y, width { duration: root.move; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
         if root.has-cover: Image {
             width: 100%;
@@ -457,6 +462,7 @@ component Song inherits Rectangle {
         y: root.open ? 16px : 10px;
         width: root.title-width;
         height: 24px;
+        opacity: root.presence;
         text: root.title;
         font-family: Theme.font-text;
         font-size: root.open ? 16px : 14px;
@@ -471,6 +477,7 @@ component Song inherits Rectangle {
         y: root.open ? 40px : 12px;
         width: root.open ? root.text-room : max(0px, root.text-room - root.title-width - 12px);
         height: 20px;
+        opacity: root.presence;
         text: !root.open || root.album == "" ? root.artist : root.artist == "" ? root.album : root.artist + ", " + root.album;
         font-family: Theme.font-text;
         font-size: root.open ? 13px : 12px;
@@ -504,7 +511,10 @@ component Song inherits Rectangle {
         accessible-label: "Volume " + root.volume + "%";
     }
 
-    if root.can-like && root.open: Rectangle {
+    Rectangle {
+        visible: self.opacity > 0;
+        opacity: root.can-like && root.open ? 1 : 0;
+        animate opacity { duration: root.motion ? 200ms : 0ms; easing: ease-out; }
         x: root.shuffle-x - (root.can-shuffle ? 38px : 0px);
         y: root.buttons-y;
         width: 36px;
@@ -517,6 +527,7 @@ component Song inherits Rectangle {
         accessible-checked: root.liked;
         accessible-action-default => { root.like(); }
         like-touch := TouchArea {
+            enabled: root.can-like && root.open;
             clicked => { root.like(); }
             pointer-event(event) => {
                 if (event.kind == PointerEventKind.down && event.button == PointerEventButton.middle) { root.mixer(); }
@@ -1421,6 +1432,10 @@ component SettingRow inherits Rectangle {
 // The songs after the opened one, from Spotify, with the way to the playlists.
 component UpNext inherits Rectangle {
     in property <[ResultRow]> songs;
+    // After a click: so many songs at the top slide away, and the others move up.
+    in property <int> gone;
+    // The rows from this one on are new and fade in.
+    in property <int> fresh: 1000;
     // In place of the title for a moment: "Added to Liked Songs".
     in property <string> note;
     in property <bool> motion;
@@ -1452,14 +1467,27 @@ component UpNext inherits Rectangle {
                 }
             }
         }
-        if root.songs.length > 0: VerticalLayout {
-            padding-left: Theme.list-inset;
-            padding-right: Theme.list-inset;
-            spacing: Theme.row-gap;
-            for song[index] in root.songs: ResultItem {
-                entry: song;
-                motion: root.motion;
-                open => { root.jump(index); }
+        if root.songs.length > 0: Rectangle {
+            height: root.songs.length * (Theme.row-height + Theme.row-gap) - Theme.row-gap;
+            clip: true;
+            for song[index] in root.songs: Rectangle {
+                x: Theme.list-inset;
+                y: (index - root.gone) * (Theme.row-height + Theme.row-gap);
+                width: parent.width - 2 * Theme.list-inset;
+                height: Theme.row-height;
+                opacity: index < root.gone ? 0 : 1;
+                // Only while they move up. New rows are in their place from the start.
+                animate y { duration: root.motion && root.gone > 0 ? 320ms : 0ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+                animate opacity { duration: root.motion && root.gone > 0 ? 180ms : 0ms; easing: ease-out; }
+                ResultItem {
+                    width: 100%;
+                    entry: song;
+                    motion: root.motion;
+                    opacity: root.motion && index >= root.fresh ? 0 : 1;
+                    animate opacity { duration: root.motion ? 280ms : 0ms; easing: ease-out; }
+                    init => { self.opacity = 1; }
+                    open => { root.jump(index); }
+                }
             }
         }
     }
@@ -1757,6 +1785,9 @@ export component SearchPanel inherits Window {
     in property <bool> song-liked;
     in property <string> song-note;
     in property <[ResultRow]> up-next;
+    in property <int> up-next-gone;
+    in property <int> up-next-fresh: 1000;
+    in property <bool> song-leaving;
     // The Spotify view: the playlists, or the steps to connect.
     in property <bool> spotify-open;
     in property <bool> spotify-setup;
@@ -2163,6 +2194,7 @@ export component SearchPanel inherits Window {
                 repeat-one: root.media-repeat-one;
                 can-like: root.song-spotify && root.song-can-like;
                 liked: root.song-liked;
+                leaving: root.song-leaving;
                 like => { root.song-like(); }
                 has-timeline: root.media-has-timeline;
                 can-seek: root.media-can-seek;
@@ -2194,6 +2226,8 @@ export component SearchPanel inherits Window {
 
             if root.media-shown && root.media-open && root.song-spotify: UpNext {
                 songs: root.up-next;
+                gone: root.up-next-gone;
+                fresh: root.up-next-fresh;
                 note: root.song-note;
                 motion: root.motion;
                 jump(index) => { root.song-jump(index); }

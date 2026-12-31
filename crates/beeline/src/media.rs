@@ -196,6 +196,9 @@ impl App {
         if self.config.borrow().media == Media::Off {
             return;
         }
+        if self.on_the_way(&playing) {
+            return;
+        }
         if let (Some(last), Some(now)) = (self.media.playing.borrow_mut().as_mut(), &playing) {
             last.timeline.clone_from(&now.timeline);
         }

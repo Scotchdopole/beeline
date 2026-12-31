@@ -86,7 +86,7 @@ When Spotify is connected and the query is `play <text>`, at most two matching l
 ## Data on disk
 
 - `%APPDATA%\Beeline\config.toml`: settings (human-readable: `windows_key`, `home_currency`, `media`, `cover_glow`, `living_timeline`, `spotify_client_id`, `check_updates`, `tour_seen`), read once at start, written on a worker thread. "Start with Windows" is the `HKCU\…\Run` value `Beeline` itself, not a copy in the file.
-- `%LOCALAPPDATA%\Beeline\`: `apps.json` (app list), `icons/` (one PNG per app and size), `history.json`, `rates.json` (date, download time, rates as exact decimal strings), `update.json` (last update check), `spotify.dat` (while Spotify is connected: `client_id` and refresh token as JSON, encrypted for the signed-in Windows user with DPAPI; deleted on Disconnect, auth revocation or uninstall), `logs/beeline.log` (events only, never typed text, songs or tokens; kept under 256 KB, one older part as `beeline.old.log`).
+- `%LOCALAPPDATA%\Beeline\`: `apps.json` (app list), `icons/` (one PNG per app and size), `history.json`, `rates.json` (date, download time, rates as exact decimal strings), `update.json` (last update check), `spotify.dat` (while Spotify is connected: `client_id`, refresh token and the URIs of up to 50 playlists, the last one played first, as JSON, encrypted for the signed-in Windows user with DPAPI; deleted on Disconnect, auth revocation or uninstall), `logs/beeline.log` (events only, never typed text, songs or tokens; kept under 256 KB, one older part as `beeline.old.log`).
 - Spotify access tokens, search results, queue, playlists and decoded covers stay in memory only; search results, queue, playlists and covers are cleared when the panel closes.
 
 ## Error handling and logging
