@@ -100,6 +100,9 @@ pub struct SpotifyState {
     note_timer: slint::Timer,
 
     playlists: RefCell<Vec<Playlist>>,
+    /// The playlist that was asked for last, until it plays.
+    starting: RefCell<String>,
+    status_timer: slint::Timer,
     scrolled: Cell<f32>,
     /// The song was opened when the view replaced it.
     song_open: Cell<bool>,
@@ -196,6 +199,7 @@ impl App {
             News::Connected(on) => self.spotify_connected(on),
             News::Found { run, found } => self.spotify_found(run, found),
             News::Playlists(list) => self.show_playlists(list),
+            News::Playing => self.spotify_playing(),
             News::Queue { run, queue } => self.show_queue(run, queue),
             News::Saved { uri, on, done } => self.song_liked(&uri, on, done),
             News::PlayFailed { trouble, after } => self.spotify_play_failed(trouble, after),
@@ -331,18 +335,16 @@ impl App {
         self.close();
     }
 
-    /// "Open Spotify": at the playlist, result or song in question.
+    /// "Open Spotify": at the playlist or result in question.
     pub(crate) fn open_in_spotify(self: &Rc<Self>) {
         let Some(ui) = self.ui.upgrade() else { return };
         let state = &self.spotify;
         let address = if ui.get_spotify_open() {
             let selected = usize::try_from(ui.get_playlist_selected()).unwrap_or(0);
             state.playlists.borrow().get(selected).map(|playlist| playlist.uri.clone())
-        } else if !state.found.borrow().is_empty() {
+        } else {
             let selected = usize::try_from(ui.get_selected()).unwrap_or(0).checked_sub(self.results.borrow().len());
             selected.and_then(|selected| state.found.borrow().get(selected).map(|entry| entry.uri().to_owned()))
-        } else {
-            state.queue.borrow().as_ref().and_then(|queue| queue.playing.as_ref()).map(|song| song.uri.clone())
         };
         self.show_in_spotify(address.unwrap_or_else(|| "spotify:".to_owned()));
     }
@@ -555,6 +557,13 @@ impl App {
     }
 
     fn spotify_play_failed(self: &Rc<Self>, trouble: Trouble, after: Duration) {
+        let view = self.ui.upgrade().filter(|ui| ui.get_spotify_open() && self.state.get() == State::Open);
+        if let Some(ui) = view {
+            if !ui.get_spotify_setup() {
+                ui.set_spotify_note(text::spotify_trouble(trouble).0.into());
+            }
+            return;
+        }
         if after > FAILURE_COUNTS {
             return;
         }
@@ -813,11 +822,35 @@ impl App {
         ui.set_playlist_row(i32::try_from(row).unwrap_or(0));
     }
 
-    pub(crate) fn play_playlist(self: &Rc<Self>, index: i32, shuffled: bool) {
-        let index = usize::try_from(index).unwrap_or(0);
-        let Some(uri) = self.spotify.playlists.borrow().get(index).map(|playlist| playlist.uri.clone()) else { return };
-        self.ask_spotify(Job::Play { what: Playable::Playlist { uri }, shuffled });
-        self.close();
+    /// The view stays open, so that another one can be tried.
+    pub(crate) fn play_playlist(&self, index: i32, shuffled: bool) {
+        let place = usize::try_from(index).unwrap_or(0);
+        let Some(playlist) = self.spotify.playlists.borrow().get(place).cloned() else { return };
+        self.ask_spotify(Job::Play { what: Playable::Playlist { uri: playlist.uri }, shuffled });
+        self.spotify.status_timer.stop();
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_playlist_selected(index);
+            ui.set_spotify_note(text::starting(&playlist.name).into());
+        }
+        *self.spotify.starting.borrow_mut() = playlist.name;
+    }
+
+    fn spotify_playing(&self) {
+        let name = std::mem::take(&mut *self.spotify.starting.borrow_mut());
+        let Some(ui) = self.ui.upgrade() else { return };
+        // Not over something said since.
+        if name.is_empty() || ui.get_spotify_note() != text::starting(&name) {
+            return;
+        }
+        let note = text::playing(&name);
+        ui.set_spotify_note(note.as_str().into());
+        self.spotify.status_timer.start(slint::TimerMode::SingleShot, NOTE_SHOWN, move || {
+            with_app(|app| {
+                if let Some(ui) = app.ui.upgrade().filter(|ui| ui.get_spotify_note() == note.as_str()) {
+                    ui.set_spotify_note(SharedString::new());
+                }
+            });
+        });
     }
 
     pub(crate) fn spotify_back(self: &Rc<Self>) {

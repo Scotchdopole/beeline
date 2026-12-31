@@ -179,6 +179,13 @@ pub const PLAY: &str = "Play";
 pub const SPOTIFY_SEARCHING: &str = "Searching Spotify";
 pub const SPOTIFY_NOTHING: &str = "Spotify found nothing";
 pub const NO_PLAYLISTS: &str = "Your playlists appear here once you have some at Spotify.";
+/// Under the playlists, once one was chosen.
+pub fn starting(name: &str) -> String {
+    format!("Starting {name}")
+}
+pub fn playing(name: &str) -> String {
+    format!("Playing {name}")
+}
 /// Spotify's own words for its plus button.
 pub const LIKED: &str = "Added to Liked Songs";
 pub const NOT_LIKED: &str = "Removed from Liked Songs";

@@ -55,6 +55,8 @@ pub enum News {
     /// The queue, and whether the song playing is among the liked ones.
     Queue { run: u64, queue: Result<(Queue, Option<bool>), Trouble> },
     Saved { uri: String, on: bool, done: Result<(), Trouble> },
+    /// What was asked for plays.
+    Playing,
     PlayFailed { trouble: Trouble, after: Duration },
     Cover { picture: Picture, size: u32, pixels: IconPixels },
 }
@@ -227,9 +229,12 @@ impl Worker {
             }
             Job::Play { what, shuffled } => {
                 let started = Instant::now();
-                if let Err(trouble) = self.play(&what, shuffled) {
-                    logfile::log(&format!("Spotify: play failed ({trouble:?})"));
-                    (self.deliver)(News::PlayFailed { trouble, after: started.elapsed() });
+                match self.play(&what, shuffled) {
+                    Ok(()) => (self.deliver)(News::Playing),
+                    Err(trouble) => {
+                        logfile::log(&format!("Spotify: play failed ({trouble:?})"));
+                        (self.deliver)(News::PlayFailed { trouble, after: started.elapsed() });
+                    }
                 }
             }
         }

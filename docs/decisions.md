@@ -505,7 +505,8 @@ Windows. It is GPL-3.0, so only the approach was looked at; no code was taken.
   treatment: Spotify's white logo (at least 70 px wide, drawn at 84 × 23 px and linking back to Spotify), Spotify's
   circled plus and `#1abc54` green circled check mark for Liked Songs (instead of a heart or a monochrome icon), and
   4 px / 8 px corners on small / large covers with nothing drawn over the artwork (the selection ring sits outside the
-  cover). These marks live in `crates/beeline/ui/spotify_marks.slint` and belong to Spotify.
+  cover). One exception, by the owner's choice: the opened song shows "Up next" without the logo, although Spotify asks
+  for it next to its content. These marks live in `crates/beeline/ui/spotify_marks.slint` and belong to Spotify.
 - **What was given up.**
   - One-click sign-in: setup takes three steps in Spotify's Dashboard because of Spotify's quota rules.
   - Free-tier playback control: Spotify's Web API requires Premium for playback commands.
