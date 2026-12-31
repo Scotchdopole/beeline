@@ -138,7 +138,7 @@ fn length(seconds: u64) -> String {
 }
 
 /// The introduction: title and explanation of each step.
-pub const TOUR: [(&str, &str); 9] = [
+pub const TOUR: [(&str, &str); 10] = [
     ("Tap the Windows key", "Beeline opens, wherever you are. Another tap or Esc closes it. Shortcuts like Win+E keep working."),
     ("Type a few letters, press Enter", "Opens apps and Windows settings. Ctrl+Shift+Enter opens an app as administrator."),
     ("Calculate as you type", "Enter copies the answer. Tab opens the calculator with its history."),
@@ -146,12 +146,17 @@ pub const TOUR: [(&str, &str); 9] = [
     ("Set a timer, restart or shut down", "Type timer to see what is running. Restarting asks for a second Enter first."),
     ("Test your internet", "Type speedtest and it starts by itself: ping, download and upload."),
     ("Control your music", "The song playing in any app shows here. Or type pause, next or play."),
+    ("Play songs from Spotify", "Connect it in Beeline settings. Needs Spotify Premium."),
     ("Set the volume of each app", "Type mixer, or middle-click the song. Drag the bars or use the arrows."),
     ("Make it yours", "Start with Windows, home currency and more. For this introduction again, type tutorial."),
 ];
 
 /// Title and artist in the step about media while nothing plays.
 pub const TOUR_SONG: (&str, &str) = ("Your song", "Its artist");
+
+/// What "play" finds in the introduction: name, second line, length.
+pub const TOUR_SPOTIFY: [(&str, &str, &str); 3] =
+    [("Your song", "Its artist", "3:21"), ("Another song", "Its artist", "2:48"), ("Your playlist", "Playlist, 48 songs", "")];
 
 /// The first step while the Windows key is left to Windows.
 pub const TOUR_WITHOUT_WINKEY: (&str, &str) =

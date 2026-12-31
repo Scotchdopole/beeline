@@ -6,9 +6,9 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use slint::{ModelRc, SharedString};
+use slint::{ModelRc, SharedString, VecModel};
 
-use crate::{App, EXPAND_MS, GEOMETRY, HEIGHT_MS, State, layout, text, with_app};
+use crate::{App, EXPAND_MS, GEOMETRY, HEIGHT_MS, ResultRow, State, layout, text, with_app};
 
 const FIRST_LETTER: Duration = Duration::from_millis(600);
 const LETTER: Duration = Duration::from_millis(75);
@@ -17,6 +17,9 @@ const READ: Duration = Duration::from_millis(2600);
 /// On screen this long, the introduction counts as seen. Another window may take the
 /// focus right after the first start, which closes the panel.
 const SEEN: Duration = Duration::from_secs(3);
+
+/// A note, in Windows' icon font.
+const NOTE: &str = "\u{E8D6}";
 
 /// What fills the panel between the search field and the caption.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -32,6 +35,8 @@ enum Body {
     Speed,
     /// The empty field with the song under it: the real one, or a sample.
     Song,
+    /// Made-up songs, as if Spotify were connected.
+    Spotify,
     /// The bars of a sample mixer under the field.
     Mixer,
 }
@@ -53,6 +58,7 @@ const STEPS: [Step; text::TOUR.len()] = [
     Step { body: Body::Result, live: false, examples: &["timer 10m", "restart", "shut down"] },
     Step { body: Body::Speed, live: false, examples: &[crate::speed::QUERY] },
     Step { body: Body::Song, live: false, examples: &[] },
+    Step { body: Body::Spotify, live: false, examples: &["play your song"] },
     Step { body: Body::Mixer, live: false, examples: &["mixer"] },
     Step { body: Body::Result, live: true, examples: &["beeline settings"] },
 ];
@@ -72,6 +78,20 @@ fn step(index: usize) -> &'static Step {
     &STEPS[index.min(STEPS.len() - 1)]
 }
 
+fn sample_songs() -> Vec<ResultRow> {
+    text::TOUR_SPOTIFY
+        .iter()
+        .map(|&(name, detail, length)| ResultRow {
+            name: name.into(),
+            detail: detail.into(),
+            glyph: NOTE.into(),
+            note: length.into(),
+            action: text::PLAY.into(),
+            ..Default::default()
+        })
+        .collect()
+}
+
 impl App {
     pub(crate) fn tour_running(&self) -> bool {
         self.tour.borrow().step.is_some()
@@ -88,6 +108,7 @@ impl App {
             Body::Conversion => layout::conversion_height(),
             Body::Speed => layout::speed_height(),
             Body::Song => GEOMETRY.min_height + layout::MEDIA_STRIP,
+            Body::Spotify => layout::panel_height(text::TOUR_SPOTIFY.len(), false, false),
             Body::Mixer => layout::TOUR_MIXER,
         };
         Some(body + layout::TOUR_CAPTION)
@@ -100,7 +121,7 @@ impl App {
 
     /// The steps with something made-up in place of what the example would find.
     pub(crate) fn tour_shows_sample(&self) -> bool {
-        self.tour.borrow().step.is_some_and(|index| matches!(step(index).body, Body::Mixer | Body::Speed))
+        self.tour.borrow().step.is_some_and(|index| matches!(step(index).body, Body::Mixer | Body::Speed | Body::Spotify))
     }
 
     /// Most results shown at once.
@@ -195,6 +216,9 @@ impl App {
         ui.invoke_focus_search(i32::try_from(part.len()).unwrap_or(i32::MAX));
         if typed == length || step.live {
             self.update(&part);
+        }
+        if typed == length && step.body == Body::Spotify {
+            ui.set_results(ModelRc::new(VecModel::from(sample_songs())));
         }
         self.type_after(if typed == length { READ } else { LETTER });
     }

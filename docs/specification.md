@@ -114,7 +114,7 @@ Not in v1: files, folders, web search, other system commands.
 ### Introduction
 
 - Shown the first time Beeline opens, until it was on screen for three seconds or was skipped; `tour_seen` in Beeline's settings file remembers it. "How to use Beeline" in the tray menu, or in the search (also `tutorial`), shows it again.
-- Nine steps: the keys, search, calculator, conversions, timers and power, speed test, media, mixer, settings. The speed test is a made-up example and uses no data. The mixer step shows made-up apps, two of which it turns by itself. The media step shows the song that is playing, or a sample when there is none. The panel types examples into its own field and shows the real results; a caption at the bottom explains them.
+- Ten steps: the keys, search, calculator, conversions, timers and power, speed test, media, Spotify, mixer, settings. The speed test is a made-up example and uses no data. The Spotify step shows made-up songs and asks Spotify nothing. The mixer step shows made-up apps, two of which it turns by itself. The media step shows the song that is playing, or a sample when there is none. The panel types examples into its own field and shows the real results; a caption at the bottom explains them.
 - Enter or → goes on, ← back, Esc skips. Nothing shown in it can be opened, copied, started or shut down.
 - With Windows' animations off, examples appear at once and the key doesn't move.
 

@@ -470,7 +470,7 @@ Windows. It is GPL-3.0, so only the approach was looked at; no code was taken.
 
 ## ADR-018: Optional Spotify connection
 
-**Status:** accepted (2026-12-31; unit-tested locally, not yet tested against a real Spotify account)
+**Status:** accepted (2026-12-31)
 
 - **Windows media controls stay the default** (ADR-014): no account and no network are needed for basic playback
   controls, timeline, cover glow and mixer. Searching songs, browsing playlists, seeing "Up next" and saving tracks to
@@ -521,4 +521,4 @@ Windows. It is GPL-3.0, so only the approach was looked at; no code was taken.
 - **Verification status.** `beeline-spotify` (PKCE, callback parsing, API requests, JSON parsing, device selection,
   hostile image URL rejection, error mapping), `beeline-platform` (`HttpClient`, `secrets`, `decode_picture`,
   `open_spotify`, `computer_name`), `config`, `layout` and the local loopback server are covered by unit tests. The
-  HTTPS client was tried on Spotify's servers with made-up keys. The full flow has **not** yet been tested with a real Spotify account.
+  HTTPS client was tried on Spotify's servers with made-up keys. With a real account, signing in, "Up next", covers and the liked state were seen working (2026-12-31); the order of playlists and jumping in "Up next" were tried with made-up answers only.
