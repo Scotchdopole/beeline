@@ -58,6 +58,9 @@ pub struct Config {
     pub cover_glow: bool,
     /// The played part of the timeline waves with the music.
     pub living_timeline: bool,
+    /// The Client ID of the user's own Spotify app; empty: no connection to Spotify. It names the
+    /// app and is no secret.
+    pub spotify_client: String,
     /// Once a day, ask GitHub whether a newer version is out.
     pub check_updates: bool,
     /// The introduction was shown; `false` shows it on the next start.
@@ -72,6 +75,7 @@ impl Default for Config {
             media: Media::System,
             cover_glow: true,
             living_timeline: true,
+            spotify_client: String::new(),
             check_updates: true,
             tour_seen: false,
         }
@@ -129,6 +133,10 @@ impl Config {
                         config.media = media;
                     }
                 }
+                "spotify_client_id" => {
+                    let id = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or("");
+                    config.spotify_client = beeline_spotify::client_id(id).unwrap_or_default();
+                }
                 "home_currency" => {
                     let code = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')).unwrap_or("");
                     if let Some(currency) = beeline_currency::by_code(code) {
@@ -154,6 +162,8 @@ impl Config {
              cover_glow = {}\n\n\
              # The played part of the opened song's timeline waves with the music.\n\
              living_timeline = {}\n\n\
+             # The Client ID of your own Spotify app, for songs and playlists (empty: not connected).\n\
+             spotify_client_id = \"{}\"\n\n\
              # Once a day, ask GitHub whether a newer version of Beeline is out (nothing is downloaded).\n\
              check_updates = {}\n\n\
              # The introduction was shown. false shows it again the next time Beeline opens.\n\
@@ -163,6 +173,7 @@ impl Config {
             self.media.key(),
             self.cover_glow,
             self.living_timeline,
+            self.spotify_client,
             self.check_updates,
             self.tour_seen
         )
@@ -212,6 +223,7 @@ mod tests {
             media: Media::Spotify,
             cover_glow: false,
             living_timeline: false,
+            spotify_client: "0123456789abcdef0123456789abcdef".into(),
             check_updates: false,
             tour_seen: true,
         };
@@ -232,7 +244,7 @@ mod tests {
         let expected = Config { windows_key: false, home_currency: "USD".into(), ..Config::default() };
         assert_eq!(Config::parse(text), expected);
         // Bad values keep the defaults.
-        let text = "windows_key = yes\nmedia = \"radio\"\nhome_currency = \"XYZ\"\nhome_currency = CZK\n";
+        let text = "windows_key = yes\nmedia = \"radio\"\nhome_currency = \"XYZ\"\nhome_currency = CZK\nspotify_client_id = \"abc\"\n";
         assert_eq!(Config::parse(text), Config::default());
         assert_eq!(Config::parse(""), Config::default());
     }

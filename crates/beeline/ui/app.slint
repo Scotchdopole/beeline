@@ -4,6 +4,7 @@
 // underneath (ADR-006), so this window paints only the content.
 
 import { Theme } from "tokens.slint";
+import { SpotifyLogo, SpotifyPlus } from "spotify_marks.slint";
 
 export struct ResultRow {
     name: string,
@@ -20,6 +21,17 @@ export struct ResultRow {
     can-elevate: bool,
     // What Enter does, next to the key ("Open").
     action: string,
+    // At the right end while another row is selected: a song's length.
+    note: string,
+}
+
+// One playlist in the Spotify view.
+export struct PlaylistCard {
+    name: string,
+    // "32 songs".
+    detail: string,
+    cover: image,
+    has-cover: bool,
 }
 
 // One saved calculation in the calculator's History column.
@@ -123,6 +135,23 @@ component PillButton inherits Rectangle {
         color: Theme.text-secondary;
         vertical-alignment: center;
     }
+}
+
+// Spotify's logo, which opens what is shown in Spotify itself.
+component SpotifyLink inherits Rectangle {
+    callback clicked;
+    width: 84px + 24px;
+    height: 40px;
+    border-radius: Theme.radius-button;
+    background: touch.pressed ? Theme.fill-control-pressed : touch.has-hover ? Theme.fill-control-hover : transparent;
+    accessible-role: button;
+    accessible-label: "Open Spotify";
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    SpotifyLogo {}
 }
 
 // Button of the introduction, with the key that does the same.
@@ -306,6 +335,10 @@ component Song inherits Rectangle {
     in property <bool> can-repeat;
     in property <bool> repeated;
     in property <bool> repeat-one;
+    // Spotify's plus, once it is known whether the song is among the liked ones.
+    in property <bool> can-like;
+    in property <bool> liked;
+    callback like();
     in property <bool> has-timeline;
     in property <bool> can-seek;
     // 0 to 1.
@@ -342,7 +375,7 @@ component Song inherits Rectangle {
     property <length> previous-x: root.pause-x - (root.can-pause ? 38px : 0px);
     property <length> shuffle-x: root.previous-x - (root.can-previous ? 38px : 0px);
     // Where the leftmost button starts, less a gap.
-    property <length> text-end: root.shuffle-x + 38px - 12px - (root.open && root.can-shuffle ? 38px : 0px);
+    property <length> text-end: root.shuffle-x + 38px - 12px - (root.open && root.can-shuffle ? 38px : 0px) - (root.open && root.can-like ? 38px : 0px);
     property <length> text-x: root.open ? 126px : 58px;
     property <length> text-room: root.text-end - root.text-x;
     // Closed, title and artist share the line: a long title leaves the artist some of it.
@@ -471,6 +504,26 @@ component Song inherits Rectangle {
         accessible-label: "Volume " + root.volume + "%";
     }
 
+    if root.can-like && root.open: Rectangle {
+        x: root.shuffle-x - (root.can-shuffle ? 38px : 0px);
+        y: root.buttons-y;
+        width: 36px;
+        height: 32px;
+        border-radius: Theme.radius-button;
+        background: like-touch.pressed ? Theme.fill-control-pressed : like-touch.has-hover ? Theme.fill-control-hover : transparent;
+        accessible-role: button;
+        accessible-label: root.liked ? "Remove from Liked Songs" : "Add to Liked Songs";
+        accessible-checkable: true;
+        accessible-checked: root.liked;
+        accessible-action-default => { root.like(); }
+        like-touch := TouchArea {
+            clicked => { root.like(); }
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.middle) { root.mixer(); }
+            }
+        }
+        SpotifyPlus { liked: root.liked; }
+    }
     if root.can-shuffle: MediaButton {
         x: root.shuffle-x;
         y: root.buttons-y;
@@ -1185,6 +1238,16 @@ component ResultItem inherits Rectangle {
                 overflow: elide;
             }
         }
+        if !root.selected && root.entry.note != "": HorizontalLayout {
+            padding-right: 8px;
+            Text {
+                text: root.entry.note;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+            }
+        }
         if root.selected: HorizontalLayout {
             alignment: end;
             spacing: 6px;
@@ -1311,7 +1374,7 @@ component SettingRow inherits Rectangle {
     in property <bool> selected;
     in property <bool> motion;
     callback clicked;
-    height: 44px;
+    height: 40px;
     border-radius: Theme.radius-row;
     background: root.selected ? Theme.fill-selected : transparent;
     accessible-role: list-item;
@@ -1351,6 +1414,225 @@ component SettingRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
             @children
+        }
+    }
+}
+
+// The songs after the opened one, from Spotify, with the way to the playlists.
+component UpNext inherits Rectangle {
+    in property <[ResultRow]> songs;
+    // In place of the title for a moment: "Added to Liked Songs".
+    in property <string> note;
+    in property <bool> motion;
+    callback jump(int);
+    callback playlists();
+    callback open-spotify();
+    height: 44px + (root.songs.length > 0 ? root.songs.length * Theme.row-height + (root.songs.length - 1) * Theme.row-gap + Theme.list-inset : 0px);
+    VerticalLayout {
+        alignment: start;
+        HorizontalLayout {
+            height: 44px;
+            padding-left: 20px;
+            padding-right: 14px;
+            spacing: 4px;
+            Text {
+                horizontal-stretch: 1;
+                text: root.note != "" ? root.note : root.songs.length > 0 ? "Up next" : "Nothing up next";
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: root.note != "" ? Theme.text-secondary : Theme.text-muted;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            VerticalLayout {
+                alignment: center;
+                PillButton {
+                    height: 30px;
+                    text: "Playlists";
+                    clicked => { root.playlists(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                SpotifyLink { height: 36px; clicked => { root.open-spotify(); } }
+            }
+        }
+        if root.songs.length > 0: VerticalLayout {
+            padding-left: Theme.list-inset;
+            padding-right: Theme.list-inset;
+            spacing: Theme.row-gap;
+            for song[index] in root.songs: ResultItem {
+                entry: song;
+                motion: root.motion;
+                open => { root.jump(index); }
+            }
+        }
+    }
+}
+
+// The playlists as covers, five in a row and up to two rows in view. The covers keep their form
+// and nothing is drawn over them, as Spotify asks.
+component Shelf inherits Rectangle {
+    in property <[PlaylistCard]> playlists;
+    in property <int> selected;
+    in property <int> first-row;
+    in property <string> note;
+    in property <bool> motion;
+    callback play(int);
+    callback scroll(length);
+    clip: true;
+    TouchArea {
+        scroll-event(event) => {
+            root.scroll(event.delta-y);
+            accept
+        }
+    }
+    Rectangle {
+        // Scrolled, the row above has to be out of sight completely.
+        y: (root.first-row > 0 ? 12px : 16px) - root.first-row * 167px;
+        height: 0px;
+        animate y { duration: root.motion ? 240ms : 0ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+        for playlist[index] in root.playlists: Rectangle {
+            x: Theme.text-inset + Math.mod(index, 5) * 130px;
+            y: floor(index / 5) * 167px;
+            width: 112px;
+            height: 155px;
+            accessible-role: list-item;
+            accessible-label: playlist.detail == "" ? playlist.name : playlist.name + ", " + playlist.detail;
+            accessible-item-selected: index == root.selected;
+            accessible-action-default => { root.play(index); }
+            card-touch := TouchArea {
+                clicked => { root.play(index); }
+                scroll-event(event) => {
+                    root.scroll(event.delta-y);
+                    accept
+                }
+            }
+            // Around the cover, not over it.
+            Rectangle {
+                x: -4px;
+                y: -4px;
+                width: 120px;
+                height: 120px;
+                border-radius: 12px;
+                border-width: 2px;
+                border-color: index == root.selected ? Theme.fill-fader-selected : card-touch.has-hover ? Theme.fill-key-strong : transparent;
+            }
+            if playlist.has-cover: Image {
+                x: 0;
+                y: 0;
+                width: 112px;
+                height: 112px;
+                source: playlist.cover;
+            }
+            if !playlist.has-cover: Rectangle {
+                x: 0;
+                y: 0;
+                width: 112px;
+                height: 112px;
+                border-radius: 8px;
+                background: Theme.fill-control;
+                Text {
+                    text: "\u{E90B}";
+                    font-family: Theme.font-icons;
+                    font-size: 28px;
+                    color: Theme.text-muted;
+                }
+            }
+            Text {
+                x: 0;
+                y: 120px;
+                width: 112px;
+                height: 18px;
+                text: playlist.name;
+                font-family: Theme.font-text;
+                font-size: 13px;
+                color: index == root.selected ? Theme.text-primary : Theme.text-secondary;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+            Text {
+                x: 0;
+                y: 138px;
+                width: 112px;
+                height: 17px;
+                text: playlist.detail;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-muted;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+    }
+    if root.note != "" && root.playlists.length == 0: Text {
+        x: Theme.text-inset;
+        width: parent.width - 2 * Theme.text-inset;
+        height: 100%;
+        text: root.note;
+        font-family: Theme.font-text;
+        font-size: 14px;
+        color: Theme.text-muted;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+// One of the steps that connect Spotify, with its control on the right.
+component SetupStep inherits Rectangle {
+    in property <string> number;
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> selected;
+    in property <bool> motion;
+    callback clicked;
+    height: 56px;
+    border-radius: Theme.radius-row;
+    background: root.selected ? Theme.fill-selected : transparent;
+    accessible-role: list-item;
+    accessible-label: root.number + ". " + root.title;
+    accessible-description: root.detail;
+    accessible-item-selected: root.selected;
+    TouchArea { clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 14px;
+        spacing: 14px;
+        Text {
+            width: 10px;
+            text: root.number;
+            font-family: Theme.font-display;
+            font-size: 15px;
+            font-weight: 600;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                font-family: Theme.font-text;
+                font-size: 14px;
+                color: Theme.text-primary;
+                overflow: elide;
+            }
+            Text {
+                text: root.detail;
+                font-family: Theme.font-text;
+                font-size: 12px;
+                color: Theme.text-muted;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 8px;
+                @children
+            }
         }
     }
 }
@@ -1471,6 +1753,27 @@ export component SearchPanel inherits Window {
 
     // Calculator view.
     // Settings view.
+    // Spotify, only once it is connected. The logo at the end of the field: the results are Spotify's.
+    in property <bool> spotify-connected;
+    in property <bool> spotify-mark;
+    // The opened song is the one Spotify plays: its plus and the songs after it.
+    in property <bool> song-spotify;
+    in property <bool> song-can-like;
+    in property <bool> song-liked;
+    in property <string> song-note;
+    in property <[ResultRow]> up-next;
+    // The Spotify view: the playlists, or the steps to connect.
+    in property <bool> spotify-open;
+    in property <bool> spotify-setup;
+    in-out property <int> spotify-step: 2;
+    in property <bool> spotify-waiting;
+    in property <string> spotify-note;
+    in-out property <string> spotify-id <=> id-field.text;
+    in property <[PlaylistCard]> playlists;
+    in property <int> playlist-selected;
+    // The first row of covers in view.
+    in property <int> playlist-row;
+
     in property <bool> settings-open;
     in property <bool> winkey-on: true;
     in property <bool> autostart-on;
@@ -1524,6 +1827,21 @@ export component SearchPanel inherits Window {
     callback mixer-mute();
     callback mixer-scroll(int, length);
     callback mixer-slide(float);
+    callback open-in-spotify();
+    callback spotify-view();
+    callback spotify-back();
+    callback spotify-setting();
+    callback spotify-dashboard();
+    callback spotify-copy();
+    callback spotify-connect();
+    callback spotify-cancel();
+    // Across and down.
+    callback playlist-move(int, int);
+    callback playlist-scroll(length);
+    // Which one, and whether in any order.
+    callback playlist-play(int, bool);
+    callback song-like();
+    callback song-jump(int);
     callback tour-next();
     callback tour-previous();
     callback tour-end();
@@ -1564,6 +1882,22 @@ export component SearchPanel inherits Window {
 
     public function focus-mixer() {
         mixer-keys.focus();
+    }
+
+    public function focus-spotify() {
+        if (root.spotify-setup) { id-field.focus(); } else { shelf-keys.focus(); }
+    }
+
+    function spotify-act() {
+        if (root.spotify-step == 0) {
+            root.spotify-dashboard();
+        } else if (root.spotify-step == 1) {
+            root.spotify-copy();
+        } else if (root.spotify-waiting) {
+            root.spotify-cancel();
+        } else {
+            root.spotify-connect();
+        }
     }
 
     public function focus-calc(cursor: int) {
@@ -1658,7 +1992,7 @@ export component SearchPanel inherits Window {
 
         VerticalLayout {
             alignment: start;
-            visible: !root.calc-open && !root.settings-open && !root.mixer-open;
+            visible: !root.calc-open && !root.settings-open && !root.mixer-open && !root.spotify-open;
 
             HorizontalLayout {
                 height: Theme.field-height;
@@ -1782,6 +2116,16 @@ export component SearchPanel inherits Window {
                     }
                 }
 
+                if root.spotify-mark: VerticalLayout {
+                    alignment: center;
+                    SpotifyLink {
+                        clicked => {
+                            root.open-in-spotify();
+                            input.focus();
+                        }
+                    }
+                }
+
                 if root.answer != "" && !root.conversion: VerticalLayout {
                     alignment: center;
                     CalculatorButton { clicked => { root.open-calculator(); } }
@@ -1822,6 +2166,9 @@ export component SearchPanel inherits Window {
                 can-repeat: root.media-can-repeat;
                 repeated: root.media-repeated;
                 repeat-one: root.media-repeat-one;
+                can-like: root.song-spotify && root.song-can-like;
+                liked: root.song-liked;
+                like => { root.song-like(); }
                 has-timeline: root.media-has-timeline;
                 can-seek: root.media-can-seek;
                 progress: root.media-progress;
@@ -1843,6 +2190,20 @@ export component SearchPanel inherits Window {
                 volume-shown: root.volume-shown;
                 scroll(distance) => { root.media-scroll(distance); }
                 mixer => { root.open-mixer(); }
+            }
+
+            if root.media-shown && root.media-open && root.song-spotify: Rectangle {
+                height: 1px;
+                background: Theme.stroke-hairline;
+            }
+
+            if root.media-shown && root.media-open && root.song-spotify: UpNext {
+                songs: root.up-next;
+                note: root.song-note;
+                motion: root.motion;
+                jump(index) => { root.song-jump(index); }
+                playlists => { root.spotify-view(); }
+                open-spotify => { root.open-in-spotify(); }
             }
 
             if root.results.length > 0 || root.message != "" || root.conversion || root.speed-open: Rectangle {
@@ -2164,11 +2525,11 @@ export component SearchPanel inherits Window {
                         return accept;
                     }
                     if (event.text == Key.DownArrow || event.text == Key.Tab) {
-                        root.settings-row = Math.mod(root.settings-row + 1, 7);
+                        root.settings-row = Math.mod(root.settings-row + 1, 8);
                         return accept;
                     }
                     if (event.text == Key.UpArrow || event.text == Key.Backtab) {
-                        root.settings-row = Math.mod(root.settings-row + 6, 7);
+                        root.settings-row = Math.mod(root.settings-row + 7, 8);
                         return accept;
                     }
                     if (event.text == Key.LeftArrow && root.settings-row == 2) {
@@ -2192,9 +2553,10 @@ export component SearchPanel inherits Window {
                         if (root.settings-row == 1) { root.toggle-autostart(); }
                         if (root.settings-row == 2) { root.step-currency(1); }
                         if (root.settings-row == 3) { root.step-media(1); }
-                        if (root.settings-row == 4) { root.toggle-glow(); }
-                        if (root.settings-row == 5) { root.toggle-wave(); }
-                        if (root.settings-row == 6) { root.toggle-updates(); }
+                        if (root.settings-row == 4) { root.spotify-setting(); }
+                        if (root.settings-row == 5) { root.toggle-glow(); }
+                        if (root.settings-row == 6) { root.toggle-wave(); }
+                        if (root.settings-row == 7) { root.toggle-updates(); }
                         return accept;
                     }
                     reject
@@ -2333,12 +2695,32 @@ export component SearchPanel inherits Window {
                             }
                         }
                         SettingRow {
-                            title: "Cover glow";
-                            detail: "The search bar glows in the colors of the song\u{2019}s cover.";
+                            title: "Spotify";
+                            detail: root.spotify-connected ? "Connected. Type play and a song, or spotify for your playlists."
+                                : "Search songs and see your playlists. Needs Premium.";
                             selected: root.settings-row == 4;
                             motion: root.motion;
                             clicked => {
                                 root.settings-row = 4;
+                                settings-keys.focus();
+                            }
+                            PillButton {
+                                height: 32px;
+                                text: root.spotify-connected ? "Disconnect" : "Connect";
+                                clicked => {
+                                    root.settings-row = 4;
+                                    settings-keys.focus();
+                                    root.spotify-setting();
+                                }
+                            }
+                        }
+                        SettingRow {
+                            title: "Cover glow";
+                            detail: "The search bar glows in the colors of the song\u{2019}s cover.";
+                            selected: root.settings-row == 5;
+                            motion: root.motion;
+                            clicked => {
+                                root.settings-row = 5;
                                 root.toggle-glow();
                                 settings-keys.focus();
                             }
@@ -2347,10 +2729,10 @@ export component SearchPanel inherits Window {
                         SettingRow {
                             title: "Living timeline";
                             detail: "In the opened song, the played part of the line waves with the music.";
-                            selected: root.settings-row == 5;
+                            selected: root.settings-row == 6;
                             motion: root.motion;
                             clicked => {
-                                root.settings-row = 5;
+                                root.settings-row = 6;
                                 root.toggle-wave();
                                 settings-keys.focus();
                             }
@@ -2359,10 +2741,10 @@ export component SearchPanel inherits Window {
                         SettingRow {
                             title: "Check for updates";
                             detail: "Once a day, Beeline asks GitHub whether a new version is out.";
-                            selected: root.settings-row == 6;
+                            selected: root.settings-row == 7;
                             motion: root.motion;
                             clicked => {
-                                root.settings-row = 6;
+                                root.settings-row = 7;
                                 root.toggle-updates();
                                 settings-keys.focus();
                             }
@@ -2566,6 +2948,246 @@ export component SearchPanel inherits Window {
                         KeyLegend { text: "Mute"; key: "Enter"; }
                         Rectangle { horizontal-stretch: 1; }
                         KeyLegend { text: "Choose"; key: "← →"; }
+                    }
+                }
+            }
+        }
+
+        // Spotify view: the playlists, or the steps to connect. Replaces the search field.
+        Rectangle {
+            visible: root.spotify-open;
+            opacity: root.spotify-open ? 1 : 0;
+            animate opacity {
+                delay: root.spotify-open && root.motion ? 120ms : 0ms;
+                duration: root.spotify-open && root.motion ? 280ms : 0ms;
+                easing: ease-out;
+            }
+
+            shelf-keys := FocusScope {
+                enabled: root.spotify-open;
+                key-pressed(event) => {
+                    if (event.text == Key.Escape) {
+                        root.spotify-back();
+                        return accept;
+                    }
+                    if (event.text == Key.RightArrow) { root.playlist-move(1, 0); return accept; }
+                    if (event.text == Key.LeftArrow) { root.playlist-move(-1, 0); return accept; }
+                    if (event.text == Key.DownArrow) { root.playlist-move(0, 1); return accept; }
+                    if (event.text == Key.UpArrow) { root.playlist-move(0, -1); return accept; }
+                    if ((event.text == Key.Return || event.text == Key.Tab) && !root.spotify-setup) {
+                        if (!event.repeat) { root.playlist-play(root.playlist-selected, event.text == Key.Tab); }
+                        return accept;
+                    }
+                    reject
+                }
+
+                VerticalLayout {
+                    HorizontalLayout {
+                        height: Theme.calc-header-height;
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 36px;
+                                width: spotify-back-row.preferred-width;
+                                border-radius: Theme.radius-button;
+                                background: spotify-back-touch.pressed ? Theme.fill-control-pressed : spotify-back-touch.has-hover ? Theme.fill-control-hover : transparent;
+                                accessible-role: button;
+                                accessible-label: "Back to search (Esc)";
+                                accessible-action-default => { root.spotify-back(); }
+                                spotify-back-touch := TouchArea { clicked => { root.spotify-back(); } }
+                                spotify-back-row := HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 12px;
+                                    spacing: 6px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Path {
+                                            width: 16px;
+                                            height: 16px;
+                                            viewbox-width: 24;
+                                            viewbox-height: 24;
+                                            commands: "M15 6 L9 12 L15 18";
+                                            stroke: Theme.text-secondary;
+                                            stroke-width: 2px;
+                                            stroke-line-cap: round;
+                                            stroke-line-join: round;
+                                            fill: transparent;
+                                        }
+                                    }
+                                    Text {
+                                        text: "Back to search";
+                                        font-family: Theme.font-text;
+                                        font-size: 13px;
+                                        color: Theme.text-secondary;
+                                        vertical-alignment: center;
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        KeyHint { text: "Esc"; }
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Text {
+                            text: root.spotify-setup ? "Connect" : "Playlists";
+                            font-family: Theme.font-display;
+                            font-size: 15px;
+                            font-weight: 600;
+                            color: Theme.text-secondary;
+                            vertical-alignment: center;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            SpotifyLink { clicked => { root.open-in-spotify(); } }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.stroke-hairline;
+                    }
+
+                    Rectangle {
+                        vertical-stretch: 1;
+                        // The hidden steps are taller than one row of covers.
+                        min-height: 0px;
+                        VerticalLayout {
+                            visible: root.spotify-setup;
+                            alignment: start;
+                            padding: Theme.list-inset;
+                            spacing: Theme.row-gap;
+                        SetupStep {
+                            number: "1";
+                            title: "Create your own app at Spotify";
+                            detail: "Any name will do. Choose Web API when asked.";
+                            selected: root.spotify-step == 0;
+                            motion: root.motion;
+                            clicked => {
+                                root.spotify-step = 0;
+                                id-field.focus();
+                            }
+                            PillButton { text: "Open Spotify\u{2019}s page"; clicked => { root.spotify-step = 0; root.spotify-dashboard(); } }
+                        }
+                        SetupStep {
+                            number: "2";
+                            title: "Add this address under Redirect URIs";
+                            detail: "http://127.0.0.1:8000/callback";
+                            selected: root.spotify-step == 1;
+                            motion: root.motion;
+                            clicked => {
+                                root.spotify-step = 1;
+                                id-field.focus();
+                            }
+                            PillButton { text: "Copy"; clicked => { root.spotify-step = 1; root.spotify-copy(); id-field.focus(); } }
+                        }
+                        SetupStep {
+                            number: "3";
+                            title: "Paste its Client ID";
+                            detail: "Then agree in your browser.";
+                            selected: root.spotify-step == 2;
+                            motion: root.motion;
+                            clicked => {
+                                root.spotify-step = 2;
+                                id-field.focus();
+                            }
+                            Rectangle {
+                                width: 280px;
+                                height: 36px;
+                                border-radius: Theme.radius-button;
+                                background: Theme.fill-control;
+                                clip: true;
+                                Text {
+                                    x: 12px;
+                                    visible: id-field.text == "";
+                                    text: "Client ID";
+                                    font-family: Theme.font-text;
+                                    font-size: 13px;
+                                    color: Theme.text-faint;
+                                }
+                                id-field := TextInput {
+                                    x: 12px;
+                                    width: parent.width - 24px;
+                                    height: parent.height;
+                                    enabled: root.spotify-open && root.spotify-setup;
+                                    read-only: root.spotify-waiting;
+                                    font-family: Theme.font-text;
+                                    font-size: 13px;
+                                    color: Theme.text-primary;
+                                    selection-background-color: #ffffff40;
+                                    selection-foreground-color: #ffffff;
+                                    vertical-alignment: center;
+                                    single-line: true;
+                                    accessible-label: "Client ID";
+                                    edited => { root.spotify-step = 2; }
+                                    key-pressed(event) => {
+                                        if (event.text == Key.Escape) {
+                                            root.spotify-back();
+                                            return accept;
+                                        }
+                                        if (event.text == Key.DownArrow || event.text == Key.Tab) {
+                                            root.spotify-step = Math.mod(root.spotify-step + 1, 3);
+                                            return accept;
+                                        }
+                                        if (event.text == Key.UpArrow || event.text == Key.Backtab) {
+                                            root.spotify-step = Math.mod(root.spotify-step + 2, 3);
+                                            return accept;
+                                        }
+                                        if (event.text == Key.Return) {
+                                            if (!event.repeat) { root.spotify-act(); }
+                                            return accept;
+                                        }
+                                        reject
+                                    }
+                                }
+                            }
+                            PillButton {
+                                text: root.spotify-waiting ? "Cancel" : "Connect";
+                                clicked => {
+                                    root.spotify-step = 2;
+                                    root.spotify-act();
+                                    id-field.focus();
+                                }
+                            }
+                        }
+                        }
+                        if !root.spotify-setup: Shelf {
+                            width: 100%;
+                            height: 100%;
+                            playlists: root.playlists;
+                            selected: root.playlist-selected;
+                            first-row: root.playlist-row;
+                            note: root.spotify-note;
+                            motion: root.motion;
+                            play(index) => { root.playlist-play(index, false); }
+                            scroll(distance) => { root.playlist-scroll(distance); }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 1px;
+                        background: Theme.stroke-hairline;
+                    }
+
+                    HorizontalLayout {
+                        height: Theme.mixer-footer-height;
+                        padding-left: Theme.text-inset;
+                        padding-right: Theme.text-inset;
+                        spacing: 18px;
+                        if root.spotify-setup: Text {
+                            text: root.spotify-note != "" ? root.spotify-note : "Needs Spotify Premium. Beeline never sees your password.";
+                            font-family: Theme.font-text;
+                            font-size: 12px;
+                            color: root.spotify-note != "" ? Theme.text-secondary : Theme.text-muted;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        if !root.spotify-setup: KeyLegend { text: "Play"; key: "Enter"; }
+                        if !root.spotify-setup: KeyLegend { text: "Shuffle"; key: "Tab"; }
+                        if !root.spotify-setup: Rectangle { horizontal-stretch: 1; }
+                        if !root.spotify-setup: KeyLegend { text: "Choose"; key: "← → ↑ ↓"; }
                     }
                 }
             }

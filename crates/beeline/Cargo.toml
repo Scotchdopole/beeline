@@ -13,6 +13,7 @@ beeline-convert.workspace = true
 beeline-currency.workspace = true
 beeline-platform.workspace = true
 beeline-search.workspace = true
+beeline-spotify.workspace = true
 slint.workspace = true
 # The cached app list and the launch history are small JSON files.
 serde.workspace = true

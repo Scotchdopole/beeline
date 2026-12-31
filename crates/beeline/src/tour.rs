@@ -115,6 +115,9 @@ impl App {
         if self.state.get() != State::Open {
             self.show(false);
         }
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_spotify_open(false);
+        }
         self.log("tour started");
         self.tour.borrow_mut().started = Some(Instant::now());
         self.show_step(0);

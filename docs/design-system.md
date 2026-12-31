@@ -5,7 +5,7 @@ Native UI must follow these tokens; new UI reuses them instead of inventing new 
 
 ## Idea
 
-The shortest line from question to answer. White on dark acrylic, so the only colour on screen is the apps' own icons.
+The shortest line from question to answer. White on dark acrylic, so the only colour on screen is the apps' own icons, the playing song's cover (and its glow), and Spotify's saved-song check mark when Spotify is connected.
 Answers (calculation, conversion) appear at the end of the line being typed, not in a separate result card.
 
 ## Logo
@@ -48,6 +48,8 @@ Segoe UI Variable (Windows 11 system font, nothing bundled), using its optical s
 
 No accent colour. Errors are expressed with an icon and words, not colour.
 
+Exception for Spotify's design rules (`crates/beeline/ui/spotify_marks.slint`): `#1abc54` green is used only for Spotify's circled check mark when a track is in Liked Songs.
+
 ## Shape and space
 
 | Token | Value |
@@ -59,8 +61,10 @@ No accent colour. Errors are expressed with an icon and words, not colour.
 | Key hints, swatches | 6 px |
 | Spacing steps | 2, 6, 8, 12, 16, 24 px |
 | Panel width | 680 px |
-| Field height / row height | 64 px / 48 px |
+| Tallest panel | 448 px (settings view and two-row playlists view; up from 434 px) |
+| Field height / row height | 64 px / 48 px (settings row: 40 px, down from 44 px to fit eight rows) |
 | Mixer bar | 52 × 156 px, 16 px radius |
+| Spotify covers | 4 px radius on 28 px rows, 8 px radius on 112 px playlist covers (nothing drawn over artwork; 2 px selection frame sits outside the cover) |
 | Text inset (field, messages) | 24 px |
 | Elevation | one level: soft window shadow |
 
@@ -89,6 +93,7 @@ Responsiveness rule: anything that answers typing or keyboard navigation is inst
 - **Message row:** outline icon + one-line title + 12 px explanation. Used for launch failure and missing rates.
 - **Calculator view:** back button with Esc hint, keypad toggle, expression field, Copy result, 48 px result, 5 × 4 keypad, History column (220 px) whose items insert their result.
   A long result shrinks (down to 20 px) to fit beside Copy result. Hints ("Can’t divide by zero") use Display 24 / 400 in `text.muted`; 48 px would not fit them. Empty History reads "Press Enter to save a result here."
+- **Spotify marks and views:** Spotify's white logo (`84 × 23 px`, linking to Spotify) appears in `play <song>` search, in the opened song's "Up next" header and in the Spotify view header. On the opened song, Spotify's circled plus (`20 × 20 px`, white; `#1abc54` green circled check mark when liked) sits beside the playback controls. Playlist cards show `112 × 112 px` covers with `8 px` corners, five per row, up to two rows visible, with the selection frame drawn outside the cover. Marks live in `crates/beeline/ui/spotify_marks.slint` and follow Spotify's developer design rules.
 
 ## Copy rules
 

@@ -465,3 +465,55 @@ Windows. It is GPL-3.0, so only the approach was looked at; no code was taken.
   Beeline injects an empty mouse input and asks again, up to ten more times, and the log says when that was needed.
 - Tested: Task Manager is recognised as elevated and its window events arrive; the decision with real windows and made-up
   events. Not tested by a program, as it would take the focus from the owner: the real key over Task Manager.
+
+---
+
+## ADR-018: Optional Spotify connection
+
+**Status:** accepted (2026-12-31; unit-tested locally, not yet tested against a real Spotify account)
+
+- **Windows media controls stay the default** (ADR-014): no account and no network are needed for basic playback
+  controls, timeline, cover glow and mixer. Searching songs, browsing playlists, seeing "Up next" and saving tracks to
+  Liked Songs need Spotify's Web API, so the Spotify connection is opt-in and sends nothing until connected.
+- **Each user brings their own Spotify app.** In Spotify's development mode an app is limited to five users and
+  requires Spotify Premium. Shipping a shared Beeline app for everyone would require Extended Quota Mode, which
+  Spotify restricts to registered commercial organisations
+  ([Spotify quota modes](https://developer.spotify.com/documentation/web-api/concepts/quota-modes)). Having each user
+  create an app in Spotify's Dashboard and paste its Client ID keeps Beeline open source and server-free, with each
+  user holding their own quota and account access.
+- **PKCE without a client secret.** Beeline is a local, open-source desktop app with no server behind it, so a client
+  secret cannot stay secret. Sign-in uses Authorization Code with PKCE (`S256`): each attempt generates a fresh 64-byte
+  random verifier and 24-byte `state` via Windows BCrypt (`BCryptGenRandom`) and hashes the verifier with BCrypt
+  SHA-256 (`BCryptHash`). Only the public 32-hex-digit Client ID is saved in `config.toml`.
+- **One registered address, random loopback port.** The user registers `http://127.0.0.1:8000/callback` once in
+  Spotify's Dashboard, while `beeline-sign-in` binds `127.0.0.1:0` to pick any free ephemeral port and passes that
+  exact `http://127.0.0.1:<port>/callback` to both `/authorize` and `/api/token`. Under RFC 8252 and Spotify's
+  loopback redirect URI rules
+  ([Spotify redirect URIs](https://developer.spotify.com/documentation/web-api/concepts/redirect_uri)), loopback IP
+  literals match regardless of port. This prevents port-8000 conflicts with other local tools while keeping setup to a
+  single address to copy. The listener accepts only `GET /callback` with a constant-time matching `state`, answers
+  unrelated browser requests (such as `/favicon.ico`) with 404, times out after five minutes and closes right after
+  answering the browser.
+- **Refresh token encrypted with DPAPI.** `%LOCALAPPDATA%\Beeline\spotify.dat` stores the Client ID and refresh token
+  encrypted for the signed-in Windows user with `CryptProtectData` (`CRYPTPROTECT_UI_FORBIDDEN`). DPAPI and BCrypt
+  are built into Windows (`Win32_Security_Cryptography` in `windows`), so no third-party cryptography or keyring crate
+  is needed. Decrypted buffers and `HttpClient` header buffers are wiped on drop, redirects/cookies/auto-auth are off
+  on `HttpClient`, and the access token stays in memory only.
+- **Exceptions to Beeline's design rules for Spotify's marks.** Beeline's own UI is monochrome with 16 px / 24 px
+  radii and no accent colour, but Spotify's design guidelines
+  ([Spotify design guidelines](https://developer.spotify.com/documentation/design)) require specific marks and artwork
+  treatment: Spotify's white logo (at least 70 px wide, drawn at 84 × 23 px and linking back to Spotify), Spotify's
+  circled plus and `#1abc54` green circled check mark for Liked Songs (instead of a heart or a monochrome icon), and
+  4 px / 8 px corners on small / large covers with nothing drawn over the artwork (the selection ring sits outside the
+  cover). These marks live in `crates/beeline/ui/spotify_marks.slint` and belong to Spotify.
+- **What was given up.**
+  - One-click sign-in: setup takes three steps in Spotify's Dashboard because of Spotify's quota rules.
+  - Free-tier playback control: Spotify's Web API requires Premium for playback commands.
+  - Deep library browsing, queue editing or offline caching: search returns up to 5 tracks and 5 playlists (at most
+    6 rows shown), playlists cap at 20, "Up next" caps at 3, and all Spotify content is dropped when the panel closes.
+  - Queue matching compares Windows' current track title against Spotify's `/v1/me/player/queue` (up to 4 tries at
+    900 ms), so if Spotify plays on another device or titles differ, the plus and "Up next" stay hidden.
+- **Verification status.** `beeline-spotify` (PKCE, callback parsing, API requests, JSON parsing, device selection,
+  hostile image URL rejection, error mapping), `beeline-platform` (`HttpClient`, `secrets`, `decode_picture`,
+  `open_spotify`, `computer_name`), `config`, `layout` and the local loopback server are covered by unit tests. The
+  HTTPS client was tried on Spotify's servers with made-up keys. The full flow has **not** yet been tested with a real Spotify account.

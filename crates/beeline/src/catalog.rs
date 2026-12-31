@@ -22,6 +22,8 @@ pub enum Target {
     Mixer,
     /// The speed of the internet connection.
     SpeedTest,
+    /// The playlists at Spotify, or the steps to connect it.
+    Spotify,
     /// Shuts down or restarts the PC, after a second Enter.
     Power(PowerAction),
     /// A button of the media player; only shown while it can be pressed.
@@ -42,6 +44,7 @@ impl Target {
             | Self::Tour
             | Self::Mixer
             | Self::SpeedTest
+            | Self::Spotify
             | Self::Power(_)
             | Self::Media(_) => SETTINGS_APP_ID,
         }
@@ -123,6 +126,13 @@ impl Catalog {
             kind: Kind::Setting,
         });
         targets.push(Target::SpeedTest);
+        items.push(Item {
+            id: "beeline:spotify".into(),
+            name: crate::text::SPOTIFY.into(),
+            keywords: ["playlists", "my playlists", "connect spotify"].iter().map(|k| (*k).to_owned()).collect(),
+            kind: Kind::Setting,
+        });
+        targets.push(Target::Spotify);
         for (id, name, keywords, action) in POWER {
             items.push(Item {
                 id: (*id).into(),
@@ -163,7 +173,7 @@ mod tests {
             can_elevate: true,
         }];
         let catalog = Catalog::new(&apps);
-        assert_eq!(catalog.index.len(), 1 + SETTINGS_PAGES.len() + 4 + POWER.len() + MEDIA.len());
+        assert_eq!(catalog.index.len(), 1 + SETTINGS_PAGES.len() + 5 + POWER.len() + MEDIA.len());
         assert_eq!(catalog.targets.len(), catalog.index.len());
         let found = catalog.index.search("term", &beeline_search::History::default(), 0, 6);
         assert_eq!(found.first().map(|&i| catalog.targets[i].can_elevate()), Some(true));

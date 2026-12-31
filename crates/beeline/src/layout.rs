@@ -42,13 +42,19 @@ pub const TOUR_KEYS: f32 = FIELD + DIVIDER + 120.0;
 /// The tour's step about the mixer: the search field and the bars.
 pub const TOUR_MIXER: f32 = FIELD + DIVIDER + 284.0;
 
-// Settings view: header, seven rows in the list inset, footer. Low enough for a
+/// The songs after the opened one, from Spotify: a line with buttons, then up to three rows.
+pub const fn up_next_height(songs: usize) -> f32 {
+    let rows = if songs > 0 { songs as f32 * ROW + (songs - 1) as f32 * GAP + INSET } else { 0.0 };
+    DIVIDER + 44.0 + rows
+}
+
+// Settings view: header, eight rows in the list inset, footer. Low enough for a
 // 1366 × 768 screen at 125 %.
-const SETTING_ROW: f32 = 44.0;
+const SETTING_ROW: f32 = 40.0;
 const SETTINGS_FOOTER: f32 = 40.0;
 
 pub const fn settings_height() -> f32 {
-    56.0 + DIVIDER + 2.0 * INSET + 7.0 * SETTING_ROW + 6.0 * GAP + DIVIDER + SETTINGS_FOOTER
+    56.0 + DIVIDER + 2.0 * INSET + 8.0 * SETTING_ROW + 7.0 * GAP + DIVIDER + SETTINGS_FOOTER
 }
 
 // Mixer view.
@@ -78,6 +84,33 @@ pub fn mixer_offset(offset: f32, position: Option<usize>, apps: usize) -> f32 {
         offset.min(left).max(left + column - MIXER_ROOM)
     });
     offset.clamp(0.0, furthest)
+}
+
+// Spotify view.
+pub const SHELF_COLUMNS: usize = 5;
+/// A cover with its name and number of songs, and the gap below.
+const CARD: f32 = 155.0;
+const CARD_GAP: f32 = 12.0;
+
+/// The three steps that connect Spotify, with a line for what goes wrong.
+pub const fn spotify_setup_height() -> f32 {
+    56.0 + DIVIDER + 2.0 * INSET + 3.0 * 56.0 + 2.0 * GAP + DIVIDER + MIXER_FOOTER
+}
+
+/// The playlists: one row of covers, or two at a time.
+pub const fn shelf_height(playlists: usize) -> f32 {
+    let body = if playlists > SHELF_COLUMNS { 2.0 * CARD + CARD_GAP } else { CARD };
+    56.0 + DIVIDER + 16.0 + body + INSET + DIVIDER + MIXER_FOOTER
+}
+
+/// The first row of covers shown. `selected`: the cover that has to be in view.
+pub fn shelf_row(first: usize, selected: Option<usize>, playlists: usize) -> usize {
+    let rows = playlists.div_ceil(SHELF_COLUMNS);
+    let first = selected.map_or(first, |selected| {
+        let row = selected / SHELF_COLUMNS;
+        first.min(row).max(row.saturating_sub(1))
+    });
+    first.min(rows.saturating_sub(2))
 }
 
 // Calculator view.
@@ -132,13 +165,31 @@ mod tests {
         assert_eq!(calculator_height(false), 207.0);
         assert_eq!(calculator_height(true), 423.0);
         const { assert!(calculator_height(true) <= WINDOW_MAX_HEIGHT) };
-        assert_eq!(WINDOW_MAX_HEIGHT, 434.0);
+        assert_eq!(WINDOW_MAX_HEIGHT, 448.0);
         assert_eq!(conversion_height(), 129.0);
         assert_eq!(speed_height(), 197.0);
-        assert_eq!(settings_height(), 434.0);
+        assert_eq!(settings_height(), 448.0);
+        assert_eq!(up_next_height(0), 45.0);
+        assert_eq!(up_next_height(3), 201.0);
+        const { assert!(FIELD + TIMER_STRIP + MEDIA_OPEN + up_next_height(3) <= WINDOW_MAX_HEIGHT) };
+        assert_eq!(spotify_setup_height(), 290.0);
+        assert_eq!(shelf_height(5), 281.0);
+        assert_eq!(shelf_height(6), 448.0);
+        const { assert!(shelf_height(20) <= WINDOW_MAX_HEIGHT) };
         const { assert!(TOUR_MIXER + TOUR_CAPTION <= WINDOW_MAX_HEIGHT) };
         assert_eq!(mixer_height(), 390.0);
         const { assert!(mixer_height() <= WINDOW_MAX_HEIGHT) };
+    }
+
+    #[test]
+    fn the_chosen_cover_is_always_in_view() {
+        assert_eq!(shelf_row(0, Some(7), 20), 0, "two rows are in view");
+        assert_eq!(shelf_row(0, Some(12), 20), 1);
+        assert_eq!(shelf_row(0, Some(19), 20), 2, "the last two rows");
+        assert_eq!(shelf_row(2, Some(3), 20), 0);
+        assert_eq!(shelf_row(9, None, 20), 2, "scrolled past the end");
+        assert_eq!(shelf_row(3, None, 4), 0);
+        assert_eq!(shelf_row(0, Some(0), 0), 0);
     }
 
     #[test]

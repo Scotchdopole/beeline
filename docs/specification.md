@@ -37,6 +37,7 @@ A small application that works exceptionally well beats a large unfinished one.
 3. **Shut down and Restart** (also found as "power off", "reboot" …).
 4. **Timers** (`timer 10m`), see below.
 5. **Media buttons** (`play`, `pause`, `next`, `previous`), see below.
+6. **Spotify** (`Spotify playlists` opens the playlists view or setup steps; `play <song>` searches Spotify once connected), see below.
 
 Not in v1: files, folders, web search, other system commands.
 
@@ -75,7 +76,21 @@ Not in v1: files, folders, web search, other system commands.
 - **Living timeline**: while the opened song plays, the played part of its timeline is a soft wave that rises and sinks with the loudness of the PC, compared with the last few seconds, so quiet music moves it as much as loud music. It lies flat when the song is paused, and doesn't move when animations are off in Windows. Windows gives Beeline only the loudness, one number; no sound is captured. The setting "Living timeline" turns it off.
 - **Scrolling on the song** changes the volume of the PC, 2 % per notch as the volume keys do, up to louder (which also unmutes). The new level stands in for the artist for a moment.
 - **A middle click on the song** opens the mixer.
-- No song search or like button (Windows has none for likes).
+- Without connecting Spotify, there is no song search or like button (Windows has none for likes).
+
+### Spotify
+
+- Optional, off until connected. Nothing is shown and nothing is sent to Spotify until you connect your own Spotify app. Playback control requires Spotify Premium.
+- **Connecting:** click **Connect** on the Spotify row in Beeline settings, or open "Spotify playlists" from the search (also `spotify`, `playlists`, `connect spotify`). The setup view lists three steps:
+  1. Create an app at `https://developer.spotify.com/dashboard` and choose **Web API**.
+  2. Add `http://127.0.0.1:8000/callback` under **Redirect URIs** (**Copy** copies it).
+  3. Paste the 32-character Client ID and press **Connect**.
+  Beeline opens Spotify's sign-in page in your default browser (PKCE, no client secret; Beeline never sees your password) and runs a one-shot local server on `127.0.0.1` (a free port) for up to five minutes or until cancelled. ↑/↓ (or Tab) move between the three steps, Enter runs the selected step or cancels while waiting, Esc goes back.
+- **`play <song>`:** once connected, typing `play` followed by a space and text searches Spotify after a 250 ms pause (up to 5 tracks and 5 playlists requested; up to 6 rows total, keeping at most 2 matching local items first, then songs and room for up to 2 playlists). Songs show their cover, title, artist and length; playlists show their cover, name and song count. Spotify's logo sits at the end of the search field and opens the selected item in Spotify. Enter (or a click) starts playback and closes the panel; pressing Enter while a search is still in flight plays the top result when it arrives. A song plays inside its album when known, so music continues after it. If no Spotify device is active, Beeline picks this PC (by hostname) or another unrestricted device; if none is ready, it opens Spotify and waits up to 20 seconds for one to appear.
+- **Opened song (plus and "Up next"):** when connected and the opened song is playing in the Spotify app (and matches what Spotify reports as currently playing), Beeline shows Spotify's circled plus in the song's controls (for tracks, not episodes) and an **Up next** section underneath. Pressing the plus adds or removes the track in Liked Songs (a white circled plus switches to a green circled check mark, with a short confirmation for 2.5 seconds). **Up next** lists up to three upcoming tracks or episodes; clicking one skips forward to it. Its header also has a **Playlists** button and Spotify's logo (opens the current item in Spotify).
+- **Playlists view:** opened from **Playlists** in the opened song or by searching `Spotify playlists`. Shows up to 20 of your playlists as covers, five per row, up to two rows in view at once (scroll with the wheel or arrows). ← → ↑ ↓ choose, Enter (or a click) plays the playlist, Tab turns shuffle on and plays it, Esc goes back. Spotify's logo in the header opens the selected playlist in Spotify.
+- **Disconnecting:** click **Disconnect** on the Spotify row in Beeline settings. Beeline deletes `%LOCALAPPDATA%\Beeline\spotify.dat`, clears tokens and Spotify data from memory, and stops talking to Spotify. `spotify_client_id` stays in `config.toml` so it is pre-filled if you connect again. Uninstalling Beeline removes both files. Access can also be revoked at `https://www.spotify.com/account/apps/`.
+- **Network and stored data:** only after connecting, Beeline talks over HTTPS to `accounts.spotify.com` (sign-in and token refresh), `api.spotify.com` (the text after `play `, playlists, queue, library status and playback commands) and `scdn.co` / `spotifycdn.com` (cover pictures). Search results, queue, playlists and covers stay in memory only and are cleared when the panel closes. `spotify.dat` holds the Client ID and refresh token, encrypted by Windows for the signed-in user (DPAPI); the access token stays in memory only. Tokens, songs and typed queries are never logged.
 
 ### Mixer
 
@@ -169,17 +184,19 @@ They use the same row, Enter (copy) and Tab (Swap) as currencies, need no intern
 ## 8. Settings, startup, tray
 
 - Tray icon: Open Beeline, Settings, How to use Beeline (the introduction again), Pause Windows key (the same switch as in settings), Quit.
-- **Beeline settings** view inside the panel (tray menu, or search "Beeline settings"), styled like the calculator view: back button, seven rows, footer with the version and "Made with Slint". ↑↓ (or Tab) move between rows, Space/Enter switch, ←→ change the currency, Esc goes back.
+- **Beeline settings** view inside the panel (tray menu, or search "Beeline settings"), styled like the calculator view: back button, eight rows, footer with the version and "Made with Slint". ↑↓ (or Tab) move between rows, Space/Enter switch or act, ←→ change the currency or media source, Esc goes back.
   - *Open with the Windows key* (on by default; Alt+Space always works).
   - *Start with Windows* (off by default).
   - *Home currency* (EUR by default).
   - *Media controls*: System-wide (default), Spotify only or Off.
+  - *Spotify*: Connect (opens the three-step setup) or Disconnect once connected.
   - *Cover glow* (on by default).
   - *Living timeline* (on by default).
-- Settings are kept in a human-readable `config.toml` in `%APPDATA%\Beeline\`.
+  - *Check for updates* (on by default; see §9).
+- Settings are kept in a human-readable `config.toml` in `%APPDATA%\Beeline\` (including `spotify_client_id`, empty by default; it names the user's Spotify app and is not a secret).
 - **Start with Windows** (optional, off until enabled): per-user `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` entry, removed when disabled.
 - Single instance: launching Beeline again just shows the panel.
-- Caches (index, icons, rates, launch history, logs) in `%LOCALAPPDATA%\Beeline\`. The log records events only (start, downloads, settings changes, failures), never what was typed.
+- Caches and local state (index, icons, rates, launch history, update check, `spotify.dat` encrypted with DPAPI while Spotify is connected, logs) live in `%LOCALAPPDATA%\Beeline\`. The log records events only (start, downloads, settings changes, failures), never what was typed, songs or tokens.
 
 ## 9. Distribution
 

@@ -1,8 +1,10 @@
 //! Every word Beeline shows, in one place (English only).
 
 use beeline_platform::{MediaKey, PowerAction, TrayText};
+use beeline_spotify::Trouble;
 
 use crate::config::Media;
+use crate::spotify::SignInError;
 
 /// The introduction, in the search and in the tray menu.
 pub const HOW_TO_USE: &str = "How to use Beeline";
@@ -169,6 +171,51 @@ pub const SPEED_BUSY: &str = "No test server answers right now. Try again later.
 pub fn speed_done(server: &str, bytes: u64) -> String {
     let megabytes = bytes.div_ceil(1_000_000);
     format!("Measured in {server}, using {megabytes} MB of data")
+}
+
+/// Spotify, in the search.
+pub const SPOTIFY: &str = "Spotify playlists";
+pub const PLAY: &str = "Play";
+pub const SPOTIFY_SEARCHING: &str = "Searching Spotify";
+pub const SPOTIFY_NOTHING: &str = "Spotify found nothing";
+pub const NO_PLAYLISTS: &str = "Your playlists appear here once you have some at Spotify.";
+/// Spotify's own words for its plus button.
+pub const LIKED: &str = "Added to Liked Songs";
+pub const NOT_LIKED: &str = "Removed from Liked Songs";
+/// Under the steps that connect Spotify.
+pub const SPOTIFY_COPIED: &str = "Copied. Paste it under Redirect URIs.";
+pub const SPOTIFY_WRONG_ID: &str = "A Client ID has 32 letters and digits. Copy it from your app at Spotify.";
+pub const SPOTIFY_WAITING: &str = "Continue in your browser. Beeline connects once you agree there.";
+
+pub fn sign_in_failed(error: SignInError) -> &'static str {
+    match error {
+        SignInError::Cancelled => "",
+        SignInError::Refused => "Spotify didn\u{2019}t give access. Check the steps and try again.",
+        SignInError::TooLate => "That took too long. Try again.",
+        SignInError::Offline => "Spotify can\u{2019}t be reached. Check your internet connection.",
+        SignInError::Failed => "The browser couldn\u{2019}t be opened. Try again.",
+    }
+}
+
+/// Title and explanation when Spotify doesn't do what was asked.
+pub fn spotify_trouble(trouble: Trouble) -> (&'static str, &'static str) {
+    match trouble {
+        Trouble::Offline => ("Spotify can\u{2019}t be reached", "Check your internet connection."),
+        Trouble::SignedOut => ("Spotify is no longer connected", "Type spotify to connect it again."),
+        Trouble::NoPremium => ("Spotify needs Premium for this", "Only Premium accounts can be controlled by other apps."),
+        Trouble::NoDevice => ("Spotify isn\u{2019}t ready", "Open Spotify on this PC and try again."),
+        Trouble::Busy(_) => ("Spotify asks for a short break", "Too many requests. Try again in a moment."),
+        Trouble::Quota => ("Your Spotify app reached its limit", "Spotify allows only so many requests. Try again later."),
+        Trouble::Refused => ("Spotify refused", "Check at Spotify that your account may use your app."),
+    }
+}
+
+pub fn songs(count: u64) -> String {
+    if count == 1 { "1 song".to_owned() } else { format!("{count} songs") }
+}
+
+pub fn playlist(count: Option<u64>) -> String {
+    count.map_or_else(|| "Playlist".to_owned(), |count| format!("Playlist, {}", songs(count)))
 }
 
 /// The volume of the PC and of each app, in the search.

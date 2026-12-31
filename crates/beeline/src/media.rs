@@ -147,7 +147,8 @@ fn main_colours(cover: &IconPixels) -> [Color; 2] {
     })
 }
 
-fn cover_image(mut cover: IconPixels, radius: f32) -> Image {
+/// `radius`: of the corners, as a part of the size.
+pub(crate) fn cover_image(mut cover: IconPixels, radius: f32) -> Image {
     let radius = radius * cover.width as f32;
     round_corners(&mut cover, radius);
     let pixels = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&cover.rgba, cover.width, cover.height);
@@ -203,6 +204,8 @@ impl App {
             self.show_timeline();
             return;
         }
+        let name = |now: &NowPlaying| (now.app.clone(), now.title.clone(), now.artist.clone());
+        let another = self.media.playing.borrow().as_ref().map(name) != playing.as_ref().map(name);
         let cover = playing.as_ref().and_then(|now| now.cover.as_ref());
         if self.media.playing.borrow().as_ref().and_then(|now| now.cover.as_ref()) != cover {
             self.media.colours.set(cover.map(|cover| main_colours(&cover.small)).unwrap_or_default());
@@ -219,16 +222,20 @@ impl App {
         if shown != (self.show_media_strip(&ui) > 0.0) {
             self.set_height(self.base_height.get(), HEIGHT_MS, false);
         }
+        if another && ui.get_media_open() {
+            self.look_at_queue(false);
+        }
         // The results may offer "Pause", or name the song.
         let query = ui.get_query();
         let searching = !query.trim().is_empty()
             && ui.get_answer().is_empty()
             && ui.get_notice_title().is_empty()
             && !(ui.get_conversion() || ui.get_calc_open() || ui.get_settings_open() || ui.get_mixer_open())
+            && !ui.get_spotify_open()
             && self.timer_row_count() == 0
             && !self.tour_running();
         if searching {
-            let same = self.find(&query) == *self.results.borrow();
+            let same = self.spotify_row_count() > 0 || self.find(&query) == *self.results.borrow();
             if same { self.refresh_rows() } else { self.update(&query) }
         }
     }
@@ -254,7 +261,7 @@ impl App {
         let playing = self.media.playing.borrow();
         let playing = playing.as_ref().or(tour.then_some(&sample));
         let room = ui.get_query().trim().is_empty()
-            && !(ui.get_calc_open() || ui.get_settings_open() || ui.get_mixer_open())
+            && !(ui.get_calc_open() || ui.get_settings_open() || ui.get_mixer_open() || ui.get_spotify_open())
             && (tour || !self.tour_running());
         let Some(playing) = playing.filter(|_| room) else {
             ui.set_media_shown(false);
@@ -284,7 +291,7 @@ impl App {
         ui.set_media_repeat_one(playing.repeat == Some(Repeat::One));
         set_timeline(ui, playing.timeline.as_ref(), playing.playing);
         ui.set_media_shown(true);
-        if ui.get_media_open() { layout::MEDIA_OPEN } else { layout::MEDIA_STRIP }
+        if ui.get_media_open() { layout::MEDIA_OPEN + self.up_next_height(ui) } else { layout::MEDIA_STRIP }
     }
 
     /// A click on the song opens it in place, or closes it again.
@@ -294,6 +301,9 @@ impl App {
             return;
         }
         ui.set_media_open(open);
+        if open {
+            self.look_at_queue(true);
+        }
         self.set_height(self.base_height.get(), BACK_MS, false);
     }
 
@@ -427,6 +437,10 @@ impl App {
     /// The player of the current song.
     pub(crate) fn song_app(&self) -> Option<String> {
         self.media.playing.borrow().as_ref().map(|now| now.app.clone())
+    }
+
+    pub(crate) fn song_title(&self) -> Option<String> {
+        self.media.playing.borrow().as_ref().map(|now| now.title.clone())
     }
 
     /// Second line of the media results: the song.

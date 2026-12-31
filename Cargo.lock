@@ -445,6 +445,7 @@ dependencies = [
  "beeline-currency",
  "beeline-platform",
  "beeline-search",
+ "beeline-spotify",
  "png",
  "serde",
  "serde_json",
@@ -502,6 +503,14 @@ version = "0.1.5"
 dependencies = [
  "beeline-platform",
  "winresource",
+]
+
+[[package]]
+name = "beeline-spotify"
+version = "0.1.5"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

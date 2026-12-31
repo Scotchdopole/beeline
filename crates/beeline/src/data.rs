@@ -158,17 +158,19 @@ pub fn save_icon(id: &str, size: u32, icon: &IconPixels) {
 }
 
 /// Writes a temporary file and renames it over `path`, so a crash never leaves
-/// half a file behind. Failures are ignored: everything here is a cache or
-/// can be rebuilt.
-pub fn write_replacing(path: &Path, bytes: &[u8]) {
-    let Some(dir) = path.parent() else { return };
+/// half a file behind. Returns whether it worked; most callers don't mind, as nearly
+/// everything here is a cache or can be rebuilt.
+pub fn write_replacing(path: &Path, bytes: &[u8]) -> bool {
+    let Some(dir) = path.parent() else { return false };
     if fs::create_dir_all(dir).is_err() {
-        return;
+        return false;
     }
     let temporary = path.with_extension("tmp");
-    if fs::write(&temporary, bytes).is_ok() && fs::rename(&temporary, path).is_err() {
+    let done = fs::write(&temporary, bytes).is_ok() && fs::rename(&temporary, path).is_ok();
+    if !done {
         let _ = fs::remove_file(&temporary);
     }
+    done
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-//! The settings view: Windows key, Start with Windows, home currency, media controls,
+//! The settings view: Windows key, Start with Windows, home currency, media controls, Spotify,
 //! cover glow, living timeline, update check.
 
 use std::rc::Rc;
@@ -24,6 +24,7 @@ impl App {
         }
         self.stop_tour();
         self.stop_mixer(&ui);
+        ui.set_spotify_open(false);
         if self.calc.borrow().open {
             self.reset_calculator(&ui);
         }

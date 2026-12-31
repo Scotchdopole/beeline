@@ -177,7 +177,7 @@ impl App {
             return;
         }
         let Some(ui) = self.ui.upgrade() else { return };
-        if ui.get_settings_open() || ui.get_mixer_open() {
+        if ui.get_settings_open() || ui.get_mixer_open() || ui.get_spotify_open() {
             return;
         }
         let query = ui.get_query();

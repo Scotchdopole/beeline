@@ -4,6 +4,8 @@ A minimalist, very fast launcher for Windows 11, inspired by macOS Spotlight.
 Tap the Windows key, type, press Enter. Beeline also calculates (`25 * (8 + 2)`) and converts currencies (`10 CZK to USD`), units (`10 km to mi`), time zones (`3pm London to Tokyo`) and number systems (`255 to hex`) inline.
 It sets timers, controls your music, has a volume slider for each app and tests your internet speed.
 
+You can also connect your own Spotify app (Spotify Premium needed) to search and play songs (`play <song>`), browse your playlists, see what is up next and save tracks to Liked Songs. Without connecting, nothing is sent to Spotify.
+
 **[Download Beeline](https://scotchdopole.github.io/beeline/)** for Windows 11. Free and open source.
 
 <p align="center">
@@ -44,21 +46,33 @@ its Start menu shortcuts, its registry entries, and its settings, history and sa
 | `time in Tokyo`, `15:00 London to New York` | The time there, daylight saving time included |
 | `timer 10m`, `timer 1h 30m`, `timer` | A timer with an alarm; `timer` alone lists the running ones, Enter cancels. Running timers also show under the search field |
 | `play`, `pause`, `next`, `previous` | The buttons of the current media player. With nothing typed, the song shows under the search field; a click on it opens the timeline, shuffle and repeat, scrolling on it changes the volume |
+| `play <song>`, `spotify` | Once Spotify is connected: search and play songs or playlists, or browse your playlists (Enter plays, Tab shuffles). The opened song also shows a plus for Liked Songs and what is up next |
 | `mixer`, `volume` | The volume of the PC and of each app with sound: ← → choose, ↑ ↓ change, Enter mutes, or use the mouse; drag the icons to see more apps. A middle click on the song opens it too |
 | `speedtest` | Tests your internet connection at once: ping, download and upload. Enter tests again |
 | `shut down`, `restart` | Asks first; a second Enter confirms |
 | `tutorial` | The introduction from the first launch again |
-| `Beeline settings` | Windows key on/off, Start with Windows, home currency, media controls (system-wide, Spotify only or off), cover glow, living timeline, update check |
+| `Beeline settings` | Windows key on/off, Start with Windows, home currency, media controls (system-wide, Spotify only or off), Spotify (connect or disconnect), cover glow, living timeline, update check |
 
 Esc closes the panel. The tray icon has Open, Settings, How to use Beeline, Pause Windows key and Quit.
 
 The Start menu still opens with Ctrl+Esc or a click on the Start button. Over windows with administrator rights, such as Task Manager,
 Windows hides the Windows key from Beeline: the Start menu may flash there before Beeline takes its place.
 
+## Connect Spotify
+
+Connecting Spotify is optional and needs Spotify Premium. Because Spotify limits development apps to five users, each user creates their own app:
+
+1. Open the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard), create an app (any name works) and choose **Web API**.
+2. Under **Redirect URIs**, add `http://127.0.0.1:8000/callback` and save.
+3. Copy the app's **Client ID**.
+4. In Beeline, open **Beeline settings > Spotify > Connect** (or type `spotify`), paste the Client ID, click **Connect** and agree in your browser.
+
+To disconnect later, click **Disconnect** on the Spotify row in Beeline settings. You can also remove access in your [Spotify account](https://www.spotify.com/account/apps/).
+
 ## What it touches
 
-- **Files:** `%LOCALAPPDATA%\Programs\Beeline` (the program), `%LOCALAPPDATA%\Beeline` (app list, icons, history, exchange rates, log)
-  and `%APPDATA%\Beeline\config.toml` (settings).
+- **Files:** `%LOCALAPPDATA%\Programs\Beeline` (the program), `%LOCALAPPDATA%\Beeline` (app list, icons, history, exchange rates, log, and `spotify.dat`, the encrypted Spotify refresh key while connected)
+  and `%APPDATA%\Beeline\config.toml` (settings, including `spotify_client_id` once entered). Clicking **Disconnect** in settings or uninstalling Beeline deletes `spotify.dat`.
 - **Registry:** two per-user entries: the `Uninstall\Beeline` key that lists Beeline in Installed apps, and the `Run` value `Beeline`
   while "Start with Windows" is on.
 - **Keyboard:** a keyboard hook notices the Windows key tapped alone. It doesn't record what you type.
@@ -67,9 +81,10 @@ Windows hides the Windows key from Beeline: the Start menu may flash there befor
   - once a day, exchange rates from `api.frankfurter.dev`;
   - once a day, if "Check for updates" is on, the latest release from GitHub;
   - only when you type `speedtest`, a test with the nearest public server of [LibreSpeed](https://librespeed.org), an open source
-    project. The servers see your IP address, and a test on a fast line uses a few hundred megabytes.
+    project. The servers see your IP address, and a test on a fast line uses a few hundred megabytes;
+  - only after you connect Spotify: `accounts.spotify.com` (sign-in and renewing access), `api.spotify.com` (what you type after `play `, your playlists, your queue, Liked Songs status and playback commands) and cover pictures from `scdn.co` and `spotifycdn.com`. Access can be removed at any time in Beeline settings or at [spotify.com/account/apps](https://www.spotify.com/account/apps/).
 
-  Nothing you type is ever sent anywhere.
+  Nothing else you type is ever sent anywhere.
 
 ## Building from source
 
@@ -104,3 +119,5 @@ License, which asks for this badge here and on the download page:
     <img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg" alt="Made with Slint" height="48">
   </picture>
 </a>
+
+Beeline is not made or endorsed by Spotify, and Spotify's name, logo and marks belong to Spotify.

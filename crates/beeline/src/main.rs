@@ -35,6 +35,7 @@ mod settings;
 mod text;
 mod timers;
 mod speed;
+mod spotify;
 mod tour;
 mod uninstall;
 mod updates;
@@ -65,6 +66,7 @@ use power::Confirming;
 use rates::RatesService;
 use timers::Timers;
 use speed::SpeedState;
+use spotify::SpotifyState;
 use tour::Tour;
 use updates::UpdateService;
 
@@ -185,6 +187,7 @@ fn run() -> Result<(), slint::PlatformError> {
         media: MediaState::default(),
         mixer: MixerState::default(),
         speed: SpeedState::default(),
+        spotify: SpotifyState::default(),
         tour: RefCell::new(Tour::default()),
         calc: RefCell::new(Calculator::default()),
         currency: RefCell::new(CurrencyState::default()),
@@ -220,6 +223,19 @@ fn run() -> Result<(), slint::PlatformError> {
     ui.on_mixer_set(|index, percent| with_app(|app| app.set_channel(index, percent)));
     ui.on_mixer_mute(|| with_app(|app| app.mute_channel()));
     ui.on_mixer_scroll(|index, distance| with_app(|app| app.scroll_channel(index, distance)));
+    ui.on_open_in_spotify(|| with_app(|app| app.open_in_spotify()));
+    ui.on_spotify_view(|| with_app(|app| app.open_spotify_view()));
+    ui.on_spotify_back(|| with_app(|app| app.spotify_back()));
+    ui.on_spotify_setting(|| with_app(|app| app.spotify_setting()));
+    ui.on_spotify_dashboard(|| with_app(|app| app.spotify_dashboard()));
+    ui.on_spotify_copy(|| with_app(|app| app.copy_redirect()));
+    ui.on_spotify_connect(|| with_app(|app| app.connect_spotify()));
+    ui.on_spotify_cancel(|| with_app(|app| app.cancel_spotify()));
+    ui.on_playlist_move(|across, down| with_app(|app| app.move_playlist(across, down)));
+    ui.on_playlist_scroll(|distance| with_app(|app| app.scroll_playlists(distance)));
+    ui.on_playlist_play(|index, shuffled| with_app(|app| app.play_playlist(index, shuffled)));
+    ui.on_song_like(|| with_app(|app| app.like_song()));
+    ui.on_song_jump(|index| with_app(|app| app.jump_to_song(index)));
     ui.on_media_tick(|| with_app(|app| app.tick_media()));
     ui.on_media_clock(|part| with_app_or(SharedString::new(), |app| app.media_clock(part)));
     ui.on_step_media(|delta| with_app(|app| app.step_media(delta)));
@@ -291,6 +307,7 @@ struct App {
     media: MediaState,
     mixer: MixerState,
     speed: SpeedState,
+    spotify: SpotifyState,
     tour: RefCell<Tour>,
     calc: RefCell<Calculator>,
     currency: RefCell<CurrencyState>,
@@ -378,6 +395,7 @@ impl App {
         *self.media.players.borrow_mut() = MediaPlayers::start(|playing| on_ui(move |app| app.media_changed(playing)));
         *self.media.speakers.borrow_mut() = Speakers::start(|volume| on_ui(move |app| app.show_volume(volume)));
 
+        self.start_spotify();
         self.check_autostart();
 
         if open_now {
@@ -477,6 +495,7 @@ impl App {
         ui.set_notice_detail(SharedString::new());
         ui.set_settings_open(false);
         self.stop_mixer(&ui);
+        self.reset_spotify(&ui);
         ui.set_media_open(false);
         ui.set_volume_shown(false);
         ui.set_notice_offline(false);
@@ -548,6 +567,7 @@ impl App {
         self.state.set(State::Closing);
         self.watch_media(false);
         self.release_mixer();
+        self.release_spotify();
         self.stop_speed();
         ui.set_open(false);
         let motion = self.motion(CLOSE_MS, EASE_EXIT);
@@ -589,6 +609,7 @@ impl App {
             self.stop_tour();
             ui.set_settings_open(false);
             self.stop_mixer(&ui);
+            self.reset_spotify(&ui);
             // No text field keeps the focus while hidden: its cursor would keep blinking (2 wake-ups a second).
             ui.invoke_release_focus();
             self.reset_calculator(&ui);
@@ -634,6 +655,7 @@ impl App {
                     && ui.get_notice_title().is_empty()
                     && !ui.get_settings_open()
                     && !ui.get_mixer_open()
+                    && !ui.get_spotify_open()
                     && !self.tour_running()
                 {
                     self.update(&ui.get_query());
@@ -668,6 +690,8 @@ impl App {
             Target::Mixer => SharedString::from("\u{E9E9}"),
             // A speedometer.
             Target::SpeedTest => SharedString::from("\u{EC4A}"),
+            // Notes next to a list.
+            Target::Spotify => SharedString::from("\u{E90B}"),
             Target::Power(PowerAction::ShutDown) => SharedString::from("\u{E7E8}"),
             Target::Power(PowerAction::Restart) => SharedString::from("\u{E777}"),
             Target::Media(MediaKey::Previous) => SharedString::from("\u{E892}"),
@@ -681,7 +705,9 @@ impl App {
             name: item.name.as_str().into(),
             detail: match target {
                 Target::Settings { .. } => text::SETTINGS_DETAIL.into(),
-                Target::BeelineSettings | Target::Tour | Target::Mixer | Target::SpeedTest => text::BEELINE_DETAIL.into(),
+                Target::BeelineSettings | Target::Tour | Target::Mixer | Target::SpeedTest | Target::Spotify => {
+                    text::BEELINE_DETAIL.into()
+                }
                 Target::Power(_) => text::POWER_DETAIL.into(),
                 Target::Media(_) => self.media_song(),
                 Target::App { .. } => SharedString::new(),
@@ -691,6 +717,7 @@ impl App {
             initial: item.name.chars().next().map(String::from).unwrap_or_default().into(),
             glyph,
             can_elevate: target.can_elevate(),
+            note: SharedString::new(),
             action: match target {
                 Target::Power(_) if self.confirming.get().is_some() => text::CONFIRM.into(),
                 Target::Power(_) => text::CONTINUE.into(),
@@ -702,13 +729,14 @@ impl App {
 
     fn rows(&self) -> Vec<ResultRow> {
         let catalog = self.catalog.borrow();
-        self.results.borrow().iter().filter_map(|&position| self.row(&catalog, position)).collect()
+        let found = self.results.borrow();
+        found.iter().filter_map(|&position| self.row(&catalog, position)).chain(self.spotify_rows()).collect()
     }
 
     /// Re-renders the rows shown (new icons), keeping the selection.
     fn refresh_rows(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
-        if self.state.get() != State::Open || self.results.borrow().is_empty() {
+        if self.state.get() != State::Open || (self.results.borrow().is_empty() && self.spotify_row_count() == 0) {
             return;
         }
         ui.set_results(ModelRc::new(VecModel::from(self.rows())));
@@ -763,6 +791,7 @@ impl App {
         // The introduction shows something made-up there instead of results.
         let query = if self.tour_shows_sample() { "" } else { query };
         self.confirming.set(None);
+        self.leave_spotify_search(&ui, query);
         if self.answer_speed(&ui, query, duration_ms, exit) {
             return;
         }
@@ -805,10 +834,15 @@ impl App {
             self.set_height(GEOMETRY.min_height, duration_ms, exit);
             return;
         }
-        let found = self.find(query);
-        let message = if query.trim().is_empty() || !found.is_empty() { String::new() } else { text::no_match(query.trim()) };
+        let mut found = self.find(query);
+        let songs = self.search_spotify(&ui, query, &mut found);
         *self.results.borrow_mut() = found;
         let rows = self.rows();
+        let message = match () {
+            () if query.trim().is_empty() || !rows.is_empty() => String::new(),
+            () if songs => self.spotify_message().to_owned(),
+            () => text::no_match(query.trim()),
+        };
         let height = layout::panel_height(rows.len(), !message.is_empty(), false);
         ui.set_results(ModelRc::new(VecModel::from(rows)));
         ui.set_selected(0);
@@ -820,7 +854,7 @@ impl App {
 
     fn move_selection(&self, delta: i32) {
         let Some(ui) = self.ui.upgrade() else { return };
-        let count = self.results.borrow().len().max(self.timer_row_count()) as i32;
+        let count = (self.results.borrow().len() + self.spotify_row_count()).max(self.timer_row_count()) as i32;
         if count > 0 {
             ui.set_selected((ui.get_selected() + delta).rem_euclid(count));
         }
@@ -842,6 +876,9 @@ impl App {
         }
         // Enter on a calculation or a conversion copies the result.
         if self.copy_answer() || self.copy_conversion() {
+            return;
+        }
+        if self.activate_spotify(index) {
             return;
         }
         let Some(ui) = self.ui.upgrade() else { return };
@@ -885,6 +922,10 @@ impl App {
             self.open_mixer();
             return;
         }
+        if target == Target::Spotify {
+            self.open_spotify_view();
+            return;
+        }
         if target == Target::SpeedTest {
             ui.set_query(speed::QUERY.into());
             self.update(speed::QUERY);
@@ -908,6 +949,7 @@ impl App {
                     | Target::Tour
                     | Target::Mixer
                     | Target::SpeedTest
+                    | Target::Spotify
                     | Target::Power(_)
                     | Target::Media(_) => Ok(()),
                 },
